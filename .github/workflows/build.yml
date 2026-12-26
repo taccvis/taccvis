@@ -1,0 +1,40 @@
+name: Build Taccvis
+
+on:
+  push:
+    tags: ["v*"]        # pushing a tag like v0.2.3 builds and publishes a release
+  workflow_dispatch:     # or press "Run workflow" on the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Test
+        working-directory: app
+        run: cargo test --release
+      - name: Build
+        working-directory: app
+        run: cargo build --release
+      - name: Name the exe with its version
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          Copy-Item app/target/release/taccvis.exe "Taccvis-v$v.exe"
+          "VERSION=$v" | Out-File -Append -FilePath $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Taccvis-v${{ env.VERSION }}
+          path: Taccvis-v*.exe
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Taccvis-v*.exe

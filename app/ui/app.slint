@@ -1,0 +1,340 @@
+struct BandUi { kind: string, freq: string, gain: float, sel: bool }
+
+component VSlider inherits Rectangle {
+    in property <float> value;      // -12 .. 12 dB
+    in property <bool> active;
+    callback moved(float);
+    callback picked();
+    property <length> pad: 9px;
+    property <length> span: root.height - 2 * root.pad;
+    property <float> frac: (clamp(root.value, -12, 12) + 12) / 24;
+    function set-y(y: length) {
+        root.moved(clamp(1 - (y - root.pad) / root.span, 0, 1) * 24 - 12);
+    }
+    Rectangle { width: 6px; x: (parent.width - 6px) / 2; border-radius: 3px; background: #333333; }
+    Rectangle {
+        width: 6px; x: (parent.width - 6px) / 2; border-radius: 3px;
+        background: root.active ? #ffffff : #cfcfcf;
+        y: root.pad + (root.frac >= 0.5 ? root.span * (1 - root.frac) : root.span * 0.5);
+        height: abs(root.frac - 0.5) * root.span;
+    }
+    Rectangle {
+        width: 14px; height: 14px; border-radius: 7px; background: white;
+        x: (parent.width - 14px) / 2; y: root.pad + root.span * (1 - root.frac) - 7px;
+    }
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.picked(); root.set-y(self.mouse-y); }
+        }
+        moved => { if (self.pressed) { root.set-y(self.mouse-y); } }
+        double-clicked => { root.moved(0); }
+    }
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 28px; border-radius: 8px;
+    background: root.on ? #e8e8e8 : (t.has-hover ? #333333 : #2a2a2a);
+    Text { text: root.text; color: root.on ? #151515 : white; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Flak's Utils - Slint UI (Display tab first)
+
+component FSlider inherits Rectangle {
+    in property <string> label;
+    in property <float> min: 0;
+    in property <float> max: 100;
+    in property <float> def: 0;
+    in property <float> step: 1;
+    in property <int> decimals: 0;
+    in-out property <float> value;
+    in property <string> shown;
+    callback changed();
+    height: 30px;
+
+    property <float> frac: root.max > root.min ? (root.value - root.min) / (root.max - root.min) : 0;
+    property <length> track-x: 150px;
+    property <length> track-w: root.width - 150px - 64px;
+
+    function set-from-x(x: length) {
+        if (root.track-w <= 0px) { return; }
+        // clamp 0..1 without relying on helper functions
+        // (x - track-x)/track-w
+        root.value = root.pos-to-value((x - root.track-x) / root.track-w);
+        root.changed();
+    }
+    pure function pos-to-value(f: float) -> float {
+        // clamp, snap to step, snap to default when close
+        // (explicit ifs keep this valid on every Slint 1.x)
+        // returns float
+        if (f < 0) { return root.min; }
+        if (f > 1) { return root.max; }
+        return root.min + f * (root.max - root.min);
+    }
+
+    Text {
+        x: 0px; width: 140px; height: parent.height;
+        text: root.label; color: #bdbdbd; font-size: 13px;
+        vertical-alignment: center;
+    }
+    // track
+    Rectangle {
+        x: root.track-x; width: root.track-w; height: 6px; y: (parent.height - 6px) / 2;
+        border-radius: 3px; background: #333333;
+        Rectangle {
+            x: 0px; y: 0px;
+            width: parent.width * clamp(root.frac, 0, 1); height: parent.height;
+            border-radius: 3px; background: #e8e8e8;
+        }
+    }
+    // knob
+    Rectangle {
+        width: 14px; height: 14px; border-radius: 7px; background: white;
+        x: root.track-x + root.track-w * clamp(root.frac, 0, 1) - 7px;
+        y: (parent.height - 14px) / 2;
+    }
+    Text {
+        x: parent.width - 56px; width: 56px; height: parent.height;
+        text: root.shown != "" ? root.shown : (root.decimals > 0 ? root.value.to-fixed(root.decimals) : Math.round(root.value));
+        color: #ffffff; font-size: 13px; horizontal-alignment: right; vertical-alignment: center;
+    }
+    ta := TouchArea {
+        x: root.track-x - 8px; width: root.track-w + 16px;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.set-from-x(self.mouse-x + root.track-x - 8px);
+            }
+        }
+        moved => {
+            if (self.pressed) { root.set-from-x(self.mouse-x + root.track-x - 8px); }
+        }
+        double-clicked => { root.value = root.def; root.changed(); }
+    }
+}
+
+component Panel inherits Rectangle {
+    in property <string> title;
+    background: #1c1c1c;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: #262626;
+    Text { x: 18px; y: 12px; text: root.title; color: white; font-size: 15px; font-weight: 700; }
+    @children
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 38px; border-radius: 10px;
+    background: root.active ? #2a2a2a : (t.has-hover ? #202020 : transparent);
+    Text { x: 14px; text: root.text; color: root.active ? white : #9a9a9a; font-size: 14px; vertical-alignment: center; }
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component App inherits Window {
+    title: "Taccvis";
+    background: #151515;
+    preferred-width: 900px;
+    preferred-height: 720px;
+    min-width: 900px; min-height: 720px;
+    max-width: 900px; max-height: 720px;   // same size for all tabs
+
+    in-out property <float> sat: 100;
+    in-out property <float> vib: 0;
+    in-out property <float> hue: 0;
+    in-out property <float> bri: 0;
+    in-out property <float> gam: 1;
+    in-out property <float> con: 100;
+    in-out property <float> temp: 0;
+    in-out property <float> hil: 0;
+    in-out property <float> sha: 0;
+    in-out property <float> blk: 0;
+    in-out property <float> wht: 0;
+    in-out property <float> sti: 0;
+    in-out property <float> hti: 0;
+    in-out property <string> status: "";
+    in-out property <int> tab: 0;
+    in property <string> version;
+    // audio
+    in-out property <bool> a-on: true;
+    in-out property <bool> a-auto: true;
+    in-out property <float> a-pre: 0;
+    in-out property <float> a-bass: 0;
+    in-out property <float> a-clar: 0;
+    in-out property <float> a-width: 100;
+    in-out property <float> a-hp: 0;
+    in-out property <float> a-lp: 20000;
+    in-out property <float> a-fpos: 0;       // selected band: log position 0..100
+    in-out property <float> a-q: 1.41;
+    in property <string> a-ftext;
+    in property <string> a-sel-kind;
+    in property <[BandUi]> bands;
+    in property <string> curve;
+    in-out property <float> plot-w: 652;
+    in-out property <float> plot-h: 84;
+    callback a-plot();
+    in property <string> a-status;
+    in property <string> a-peak;
+    in property <bool> a-can-setup;
+    in property <bool> a-missing;
+    callback changed();
+    callback reset();
+    callback a-changed();
+    callback a-band-gain(int, float);
+    callback a-band-pick(int);
+    callback a-sel-changed();
+    callback a-kind();
+    callback a-add();
+    callback a-del();
+    callback a-preset(int);
+    callback a-import();
+    callback a-setup();
+    callback a-get();
+
+    HorizontalLayout {
+        padding: 14px; spacing: 14px;
+        Rectangle {
+            width: 170px; background: #1c1c1c; border-radius: 14px;
+            VerticalLayout {
+                padding: 14px; spacing: 6px; alignment: start;
+                Text { text: "Taccvis"; color: white; font-size: 18px; font-weight: 800; height: 40px; }
+                NavItem { text: "Display"; active: root.tab == 0; clicked => { root.tab = 0; } }
+                NavItem { text: "Audio";   active: root.tab == 1; clicked => { root.tab = 1; } }
+                NavItem { text: "Mixer";   active: root.tab == 2; clicked => { root.tab = 2; } }
+                Rectangle { height: 400px; }
+                Text { text: "v" + root.version; color: #666666; font-size: 11px; }
+            }
+        }
+
+        Rectangle {
+            if root.tab == 0: VerticalLayout {
+                spacing: 14px;
+                Panel {
+                    title: "Colour"; height: 150px;
+                    VerticalLayout {
+                        padding-left: 18px; padding-right: 18px; padding-top: 44px; spacing: 4px;
+                        FSlider { label: "Saturation"; min: 0; max: 500; def: 100; value <=> root.sat; changed => { root.changed(); } }
+                        FSlider { label: "Vibrance"; min: -100; max: 100; def: 0; value <=> root.vib; changed => { root.changed(); } }
+                        FSlider { label: "Hue"; min: -180; max: 180; def: 0; value <=> root.hue; changed => { root.changed(); } }
+                    }
+                }
+                Panel {
+                    title: "Fine tune";
+                    VerticalLayout {
+                        padding-left: 18px; padding-right: 18px; padding-top: 44px; spacing: 4px; alignment: start;
+                        FSlider { label: "Brightness"; min: -100; max: 100; def: 0; value <=> root.bri; changed => { root.changed(); } }
+                        FSlider { label: "Contrast"; min: 0; max: 200; def: 100; value <=> root.con; changed => { root.changed(); } }
+                        FSlider { label: "Gamma"; min: 0.5; max: 2; def: 1; decimals: 2; value <=> root.gam; changed => { root.changed(); } }
+                        FSlider { label: "Temperature"; min: -100; max: 100; def: 0; value <=> root.temp; changed => { root.changed(); } }
+                        FSlider { label: "Highlights"; min: -100; max: 100; def: 0; value <=> root.hil; changed => { root.changed(); } }
+                        FSlider { label: "Shadows"; min: -100; max: 100; def: 0; value <=> root.sha; changed => { root.changed(); } }
+                        FSlider { label: "Blacks"; min: -100; max: 100; def: 0; value <=> root.blk; changed => { root.changed(); } }
+                        FSlider { label: "Whites"; min: -100; max: 100; def: 0; value <=> root.wht; changed => { root.changed(); } }
+                        FSlider { label: "Shadow tint"; min: -100; max: 100; def: 0; value <=> root.sti; changed => { root.changed(); } }
+                        FSlider { label: "Highlight tint"; min: -100; max: 100; def: 0; value <=> root.hti; changed => { root.changed(); } }
+                    }
+                }
+                HorizontalLayout {
+                    height: 38px; spacing: 12px;
+                    Text { text: root.status; color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 110px; border-radius: 10px; background: rb.has-hover ? #333333 : #2a2a2a;
+                        Text { text: "Reset"; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                        rb := TouchArea { clicked => { root.reset(); } }
+                    }
+                }
+            }
+            if root.tab == 1: VerticalLayout {
+                spacing: 14px;
+                Panel {
+                    title: "Equaliser";
+                    VerticalLayout {
+                        padding-left: 18px; padding-right: 18px; padding-top: 42px; padding-bottom: 12px; spacing: 8px;
+                        HorizontalLayout {
+                            height: 28px; spacing: 6px;
+                            Btn { width: 70px; text: root.a-on ? "On" : "Off"; on: root.a-on; clicked => { root.a-on = !root.a-on; root.a-changed(); } }
+                            Btn { width: 100px; text: "Auto headroom"; on: root.a-auto; clicked => { root.a-auto = !root.a-auto; root.a-changed(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Btn { width: 60px; text: "Import"; clicked => { root.a-import(); } }
+                        }
+                        HorizontalLayout {
+                            height: 28px; spacing: 6px;
+                            Btn { text: "Flat"; clicked => { root.a-preset(0); } }
+                            Btn { text: "Bass"; clicked => { root.a-preset(1); } }
+                            Btn { text: "Vocal"; clicked => { root.a-preset(2); } }
+                            Btn { text: "Treble"; clicked => { root.a-preset(3); } }
+                            Btn { text: "Loudness"; clicked => { root.a-preset(4); } }
+                            Btn { text: "Night"; clicked => { root.a-preset(5); } }
+                        }
+                        Rectangle {
+                            height: 84px; background: #151515; border-radius: 8px; clip: true;
+                            changed width => { root.plot-w = self.width / 1px; root.a-plot(); }
+                            changed height => { root.plot-h = self.height / 1px; root.a-plot(); }
+                            Rectangle { y: parent.height / 2; height: 1px; background: #2e2e2e; }
+                            // one shape for fill + line; its closing edges are drawn outside the box and clipped
+                            Path {
+                                x: -10px; y: 0px; width: root.plot-w * 1px + 20px; height: root.plot-h * 1px + 10px;
+                                viewbox-x: -10; viewbox-y: 0;
+                                viewbox-width: root.plot-w + 20; viewbox-height: root.plot-h + 10;
+                                commands: root.curve;
+                                fill: @linear-gradient(180deg, #ffffff55 0%, #ffffff0a 100%);
+                                stroke: white; stroke-width: 1.8px;
+                            }
+                        }
+                        HorizontalLayout {
+                            height: 110px; spacing: 0px;
+                            for b[i] in root.bands: Rectangle {
+                                background: b.sel ? #232323 : transparent; border-radius: 8px;
+                                VerticalLayout {
+                                    padding: 4px; spacing: 2px;
+                                    Text { text: b.freq; color: b.sel ? white : #9a9a9a; font-size: 11px; horizontal-alignment: center; height: 14px; }
+                                    VSlider { value: b.gain; active: b.sel;
+                                        picked => { root.a-band-pick(i); }
+                                        moved(v) => { root.a-band-gain(i, v); } }
+                                    Text { text: b.gain == 0 ? "0" : (b.gain > 0 ? "+" : "") + b.gain.to-fixed(1); color: #bdbdbd; font-size: 10px; horizontal-alignment: center; height: 14px; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            height: 28px; spacing: 6px;
+                            Btn { width: 80px; text: "Type: " + root.a-sel-kind; clicked => { root.a-kind(); } }
+                            FSlider { horizontal-stretch: 1; label: "Frequency"; min: 0; max: 100; def: 50; shown: root.a-ftext; value <=> root.a-fpos; changed => { root.a-sel-changed(); } }
+                        }
+                        HorizontalLayout {
+                            height: 28px; spacing: 6px;
+                            Btn { width: 40px; text: "+"; clicked => { root.a-add(); } }
+                            Btn { width: 40px; text: "-"; clicked => { root.a-del(); } }
+                            FSlider { horizontal-stretch: 1; label: "Q"; min: 0.1; max: 10; def: 1.41; decimals: 2; value <=> root.a-q; changed => { root.a-sel-changed(); } }
+                        }
+                    }
+                }
+                Panel {
+                    title: "Effects"; height: 206px;
+                    VerticalLayout {
+                        padding-left: 18px; padding-right: 18px; padding-top: 38px; spacing: 2px;
+                        FSlider { height: 26px; label: "Preamp (dB)"; min: -20; max: 20; def: 0; decimals: 1; value <=> root.a-pre; changed => { root.a-changed(); } }
+                        FSlider { height: 26px; label: "Bass boost (dB)"; min: 0; max: 15; def: 0; decimals: 1; value <=> root.a-bass; changed => { root.a-changed(); } }
+                        FSlider { height: 26px; label: "Clarity (dB)"; min: 0; max: 15; def: 0; decimals: 1; value <=> root.a-clar; changed => { root.a-changed(); } }
+                        FSlider { height: 26px; label: "Stereo width (%)"; min: 0; max: 200; def: 100; value <=> root.a-width; changed => { root.a-changed(); } }
+                        FSlider { height: 26px; label: "High-pass (Hz)"; min: 0; max: 500; def: 0; value <=> root.a-hp; changed => { root.a-changed(); } }
+                        FSlider { height: 26px; label: "Low-pass (Hz)"; min: 1000; max: 20000; def: 20000; value <=> root.a-lp; changed => { root.a-changed(); } }
+                    }
+                }
+                HorizontalLayout {
+                    height: 30px; spacing: 10px;
+                    Text { text: root.a-status + (root.a-peak != "" ? "   |   " + root.a-peak : ""); color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    if root.a-can-setup: Btn { width: 120px; text: "Set up (admin)"; clicked => { root.a-setup(); } }
+                    if root.a-missing: Btn { width: 120px; text: "Get Equalizer APO"; clicked => { root.a-get(); } }
+                }
+            }
+            if root.tab == 2: Panel {
+                title: "Mixer";
+                Text { text: "Coming next in the Rust port."; color: #8a8a8a; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+    }
+}
