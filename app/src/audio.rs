@@ -11,6 +11,9 @@ pub enum Kind { Pk, Ls, Hs }
 
 impl Kind {
     pub fn label(self) -> &'static str { match self { Kind::Pk => "PK", Kind::Ls => "LS", Kind::Hs => "HS" } }
+    pub fn from_label(s: &str) -> Option<Kind> {
+        match s { "PK" => Some(Kind::Pk), "LS" => Some(Kind::Ls), "HS" => Some(Kind::Hs), _ => None }
+    }
     pub fn next(self) -> Kind { match self { Kind::Pk => Kind::Ls, Kind::Ls => Kind::Hs, Kind::Hs => Kind::Pk } }
     fn eapo(self) -> &'static str { match self { Kind::Pk => "PK", Kind::Ls => "LSC", Kind::Hs => "HSC" } }
 }

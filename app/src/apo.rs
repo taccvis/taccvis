@@ -56,13 +56,16 @@ pub fn status(dir: &Option<PathBuf>) -> Status {
             l.strip_prefix("include").map(|r| r.trim_start().strip_prefix(':').map(|r| r.trim() == NAME).unwrap_or(false)).unwrap_or(false)
         })
     }).unwrap_or(false);
-    if !linked { return Status::Setup; }
-    let writable = std::fs::OpenOptions::new().append(true).create(true).open(d.join(NAME)).is_ok();
-    if writable { Status::Ready } else { Status::Setup }
+    // Read-only on purpose: this runs on a timer, and touching files in Equalizer APO's folder makes it reload.
+    if linked { Status::Ready } else { Status::Setup }
 }
 
+/// Writes the config unless it is already identical (every write makes Equalizer APO reload).
 pub fn write(dir: &Option<PathBuf>, text: &str) -> bool {
-    dir.as_ref().map(|d| std::fs::write(d.join(NAME), text).is_ok()).unwrap_or(false)
+    let Some(d) = dir else { return false };
+    let path = d.join(NAME);
+    if std::fs::read_to_string(&path).map(|old| old == text).unwrap_or(false) { return true; }
+    std::fs::write(path, text).is_ok()
 }
 
 /// One UAC prompt: let normal users edit the config folder and add our Include line.

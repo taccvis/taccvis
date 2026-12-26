@@ -5,6 +5,7 @@
 mod apo;
 mod audio;
 mod fx;
+mod settings;
 #[cfg(any(windows, feature = "typecheck"))]
 mod win;
 #[cfg(not(any(windows, feature = "typecheck")))]
@@ -15,7 +16,11 @@ mod win {
     impl Engine {
         pub fn new() -> Self { Engine }
         pub fn apply(&mut self, _: f64, _: f64, _: f64, _: &Fine) -> String { "display control needs Windows".into() }
-        pub fn gpus(&self) -> String { String::new() }
+        pub fn cycle_mode(&mut self) -> &'static str { "Auto" }
+        pub fn mode_label(&self) -> &'static str { "Auto" }
+        pub fn mode(&self) -> u8 { 0 }
+        pub fn set_mode(&mut self, _: u8) {}
+        pub fn reapply(&mut self) -> Option<String> { None }
         pub fn reassert(&mut self) -> Option<String> { None }
         pub fn reset_all(&mut self) {}
     }
@@ -47,7 +52,23 @@ struct AState {
     a: Audio,
     sel: usize,
     dir: Option<PathBuf>,
-    last: apo::Status,
+    write_ok: bool,
+}
+
+/// Status as shown: the engine only counts as ready if our config file could actually be written.
+fn eff_status(s: &AState) -> apo::Status {
+    match apo::status(&s.dir) {
+        apo::Status::Ready if !s.write_ok => apo::Status::Setup,
+        other => other,
+    }
+}
+
+fn snapshot(ui: &App, engine: &win::Engine, a: &Audio) -> settings::Settings {
+    let d = [ui.get_sat(), ui.get_vib(), ui.get_hue(), ui.get_bri(), ui.get_con(), ui.get_gam(), ui.get_temp(),
+             ui.get_hil(), ui.get_sha(), ui.get_blk(), ui.get_wht(), ui.get_sti(), ui.get_hti()];
+    let mut disp = [0.0; 13];
+    for (i, v) in d.iter().enumerate() { disp[i] = *v as f64; }
+    settings::Settings { found: true, disp, mode: engine.mode(), tab: ui.get_tab(), audio: a.clone() }
 }
 
 fn fmt_freq(f: f64) -> String {
@@ -109,7 +130,7 @@ fn refresh(ui: &App, st: &AState, model: &VecModel<BandUi>) {
     }
     let (pre, peak) = audio::total_preamp(a);
     ui.set_a_peak(format!("peak {:+.1} dB, preamp {:+.1} dB", peak, pre).into());
-    let s = apo::status(&st.dir);
+    let s = eff_status(st);
     ui.set_a_has_config(apo::configurator(&st.dir).is_some());
     ui.set_apo_state(match s { apo::Status::Missing => 0, apo::Status::Setup => 1, apo::Status::Ready => 2 });
     ui.set_apo_text(match s {
@@ -165,11 +186,24 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // ---- display ----
     let engine = Rc::new(RefCell::new(win::Engine::new()));
+    let saved = settings::load();
+    let dirty = Rc::new(std::cell::Cell::new(false));
+    engine.borrow_mut().set_mode(saved.mode);
+    {
+        let d = &saved.disp;
+        ui.set_sat(d[0] as f32); ui.set_vib(d[1] as f32); ui.set_hue(d[2] as f32);
+        ui.set_bri(d[3] as f32); ui.set_con(d[4] as f32); ui.set_gam(d[5] as f32); ui.set_temp(d[6] as f32);
+        ui.set_hil(d[7] as f32); ui.set_sha(d[8] as f32); ui.set_blk(d[9] as f32); ui.set_wht(d[10] as f32);
+        ui.set_sti(d[11] as f32); ui.set_hti(d[12] as f32);
+        ui.set_tab(saved.tab);
+    }
     let apply = {
         let w = ui.as_weak();
         let engine = engine.clone();
         let nvidia = nvidia;
+        let dirty = dirty.clone();
         move || {
+            dirty.set(true);
             if let Some(ui) = w.upgrade() {
                 let mut note = engine.borrow_mut().apply(ui.get_sat() as f64, ui.get_vib() as f64, ui.get_hue() as f64, &fine_of(&ui));
                 if nvidia && note.contains("blocked") {
@@ -180,6 +214,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
     ui.on_changed(apply.clone());
+    if saved.found { apply(); } // put the saved colours back on screen
+    dirty.set(false);
     {
         let w = ui.as_weak();
         let apply = apply.clone();
@@ -194,7 +230,20 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    ui.set_status(format!("GPU: {}", engine.borrow().gpus()).into());
+    ui.set_mode_label(engine.borrow().mode_label().into());
+    {
+        let w = ui.as_weak();
+        let engine = engine.clone();
+        let dirty = dirty.clone();
+        ui.on_cycle_mode(move || {
+            dirty.set(true);
+            let note = { let mut e = engine.borrow_mut(); e.cycle_mode(); e.reapply() };
+            if let Some(ui) = w.upgrade() {
+                ui.set_mode_label(engine.borrow().mode_label().into());
+                if let Some(n) = note { ui.set_status(n.into()); }
+            }
+        });
+    }
     let display_timer = slint::Timer::default();
     {
         let w = ui.as_weak();
@@ -207,7 +256,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     // ---- audio ----
-    let st = Rc::new(RefCell::new(AState { a: Audio::default(), sel: 0, dir: apo::find_dir(), last: apo::Status::Missing }));
+    let st = Rc::new(RefCell::new(AState { a: saved.audio.clone(), sel: 0, dir: apo::find_dir(), write_ok: true }));
     let model = Rc::new(VecModel::<BandUi>::default());
     ui.set_bands(ModelRc::from(model.clone()));
     push_scalars(&ui, &st.borrow().a);
@@ -218,12 +267,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let w = ui.as_weak();
         let st = st.clone();
         let model = model.clone();
+        let dirty = dirty.clone();
         Rc::new(move |f: &dyn Fn(&App, &mut AState)| {
+            dirty.set(true);
             if let Some(ui) = w.upgrade() {
                 let mut s = st.borrow_mut();
                 f(&ui, &mut s);
                 s.sel = s.sel.min(s.a.bands.len().saturating_sub(1));
-                apo::write(&s.dir, &audio::config_text(&s.a));
+                s.write_ok = apo::write(&s.dir, &audio::config_text(&s.a));
                 push_scalars(&ui, &s.a);
                 refresh(&ui, &s, &model);
             }
@@ -263,56 +314,57 @@ fn main() -> Result<(), slint::PlatformError> {
     { let e = edit.clone(); ui.on_a_recheck(move || e(&|_, s| s.dir = apo::find_dir())); }
     { let st = st.clone(); ui.on_a_config(move || { if let Some(p) = apo::configurator(&st.borrow().dir) { apo::open_url(&p); } }); }
 
-    // Keep checking for Equalizer APO: picks it up as soon as the user installs or sets it up.
-    let timer = slint::Timer::default();
-    {
-        let (w, st, model) = (ui.as_weak(), st.clone(), model.clone());
-        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
-            let Some(ui) = w.upgrade() else { return };
-            let mut s = st.borrow_mut();
-            let dir = apo::find_dir();
-            let status = apo::status(&dir);
-            if status != s.last || dir != s.dir {
-                s.dir = dir;
-                s.last = status;
-                if status == apo::Status::Ready { apo::write(&s.dir, &audio::config_text(&s.a)); }
-                refresh(&ui, &s, &model);
-            }
-        });
-    }
-
     // Check for Equalizer APO now and keep checking, so installing / setting it up while Taccvis is open is noticed.
     let apo_timer = slint::Timer::default();
     {
         let w = ui.as_weak();
         let st = st.clone();
         let model = model.clone();
-        let prev = std::cell::Cell::new(apo::status(&st.borrow().dir));
+        let prev = std::cell::Cell::new(eff_status(&st.borrow()));
         apo_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
             let Some(ui) = w.upgrade() else { return };
             let mut s = st.borrow_mut();
             s.dir = apo::find_dir();
-            let now = apo::status(&s.dir);
+            if apo::status(&s.dir) == apo::Status::Ready && !s.write_ok {
+                s.write_ok = apo::write(&s.dir, &audio::config_text(&s.a)); // retry until it works
+            }
+            let now = eff_status(&s);
             if now != prev.get() {
                 prev.set(now);
-                if now == apo::Status::Ready { apo::write(&s.dir, &audio::config_text(&s.a)); }
+                if now == apo::Status::Ready { s.write_ok = apo::write(&s.dir, &audio::config_text(&s.a)); }
                 refresh(&ui, &s, &model);
             }
         });
     }
 
+    // Save settings about a second after the last change (and again on close).
+    let save_timer = slint::Timer::default();
+    {
+        let (w, st, engine, dirty) = (ui.as_weak(), st.clone(), engine.clone(), dirty.clone());
+        let last_tab = std::cell::Cell::new(saved.tab);
+        save_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
+            let Some(ui) = w.upgrade() else { return };
+            if ui.get_tab() != last_tab.get() { last_tab.set(ui.get_tab()); dirty.set(true); }
+            if dirty.replace(false) {
+                if !settings::save(&snapshot(&ui, &engine.borrow(), &st.borrow().a)) { dirty.set(true); }
+            }
+        });
+    }
+
     // write the initial (flat) config only if the engine is ready
-    apo::write(&st.borrow().dir, &audio::config_text(&st.borrow().a));
+    { let mut s = st.borrow_mut(); s.write_ok = apo::write(&s.dir, &audio::config_text(&s.a)); }
 
     ui.window().on_close_requested({
         let engine = engine.clone();
+        let (w, st) = (ui.as_weak(), st.clone());
         move || {
+            if let Some(ui) = w.upgrade() { settings::save(&snapshot(&ui, &engine.borrow(), &st.borrow().a)); }
             engine.borrow_mut().reset_all(); // hand the screen back untouched
             slint::CloseRequestResponse::HideWindow
         }
     });
     let _ = (SharedString::new(), Kind::Pk);
     let r = ui.run();
-    drop(timer);
+    drop((display_timer, apo_timer, save_timer));
     r
 }

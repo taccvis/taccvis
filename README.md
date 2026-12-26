@@ -11,6 +11,7 @@ Written in Rust with the Slint UI toolkit.
 - Saturation, vibrance and hue
 - Fine tune: brightness, contrast, gamma, temperature, highlights, shadows, blacks, whites, shadow tint, highlight tint
 - Applied through per-monitor gamma ramps, with a colour-matrix fallback when Windows refuses ramps
+- **Mode** button: Auto (default), Ramp or Matrix. If the sliders do nothing on your PC (some drivers ignore Windows gamma ramps, e.g. certain NVIDIA settings or HDR), switch to Matrix
 - Double-click any slider to reset it; **Reset** puts everything back
 - Your screen is returned to normal when you close the app
 - Shows your graphics card; on NVIDIA cards the colours are re-applied automatically if the driver resets them
@@ -53,9 +54,13 @@ The exe is `app\target\release\taccvis.exe`.
 - Windows 10 or 11
 - Equalizer APO for the Audio tab
 
+## Settings
+
+Everything is saved automatically to `%APPDATA%\Taccvis\settings.txt` and restored on launch (delete the file to start fresh).
+Colours are not applied until Taccvis is running, so add it to Startup if you want them at sign-in.
+
 ## Known limitations
 
-- Settings are not saved between launches yet.
 - Some drivers or remote-desktop sessions block gamma ramps; the app then uses the colour-matrix fallback, which is an approximation for gamma, shadows, highlights and the tints.
 - The window is a fixed size.
 

@@ -44,6 +44,7 @@ extern "system" {
     fn MagSetFullscreenColorEffect(effect: *const MAGCOLOREFFECT) -> BOOL;
 }
 
+static DISPLAY: [u16; 8] = [68, 73, 83, 80, 76, 65, 89, 0]; // "DISPLAY"
 const ACTIVE: u32 = 0x1; // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
 const PRIMARY: u32 = 0x4;
 const FRACTIONS: [f64; 7] = [1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1];
@@ -51,7 +52,6 @@ const FRACTIONS: [f64; 7] = [1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1];
 struct Monitor {
     name: [u16; 32],
     primary: bool,
-    gpu: String,
 }
 
 fn monitors() -> Vec<Monitor> {
@@ -63,8 +63,7 @@ fn monitors() -> Vec<Monitor> {
             break;
         }
         if dd.state_flags & ACTIVE != 0 {
-            let end = dd.device_string.iter().position(|&c| c == 0).unwrap_or(dd.device_string.len());
-            out.push(Monitor { name: dd.device_name, primary: dd.state_flags & PRIMARY != 0, gpu: String::from_utf16_lossy(&dd.device_string[..end]) });
+            out.push(Monitor { name: dd.device_name, primary: dd.state_flags & PRIMARY != 0 });
         }
     }
     out
@@ -95,7 +94,7 @@ fn try_ramp(mon: &Monitor, target: &Ramp) -> f64 {
     for &t in FRACTIONS.iter() {
         let r = fx::lerp_ramp(target, t);
         unsafe {
-            let dc = CreateDCW(std::ptr::null(), mon.name.as_ptr(), std::ptr::null(), std::ptr::null());
+            let dc = CreateDCW(DISPLAY.as_ptr(), mon.name.as_ptr(), std::ptr::null(), std::ptr::null());
             let mut ok = false;
             if !dc.is_null() {
                 ok = set_verified(dc, &r);
@@ -119,7 +118,7 @@ fn try_ramp(mon: &Monitor, target: &Ramp) -> f64 {
 /// Current value of the green channel at index 128 on this monitor (None if it cannot be read).
 fn probe(mon: &Monitor) -> Option<u16> {
     unsafe {
-        let dc = CreateDCW(std::ptr::null(), mon.name.as_ptr(), std::ptr::null(), std::ptr::null());
+        let dc = CreateDCW(DISPLAY.as_ptr(), mon.name.as_ptr(), std::ptr::null(), std::ptr::null());
         if dc.is_null() { return None; }
         let mut back = vec![0u16; 768];
         let ok = GetDeviceGammaRamp(dc, back.as_mut_ptr() as *mut c_void) != 0;
@@ -158,19 +157,21 @@ pub fn gpus() -> Vec<String> {
 
 pub struct Engine {
     mag: bool,
+    mode: u8, // 0 auto, 1 ramp only, 2 matrix only
     last: Option<(f64, f64, f64, Fine)>,
     expect: Option<u16>, // what the primary monitor's ramp should read back as
 }
 
 impl Engine {
     pub fn new() -> Self {
-        Engine { mag: unsafe { MagInitialize() != 0 }, last: None, expect: None }
+        Engine { mag: unsafe { MagInitialize() != 0 }, mode: 0, last: None, expect: None }
     }
 
     /// Apply everything. Returns a short status line for the UI.
     pub fn apply(&mut self, sat: f64, vib: f64, hue: f64, fine: &Fine) -> String {
         let neutral_fine = *fine == Fine::default();
-        let target = fx::gamma_ramp(fine);
+        // matrix-only mode keeps the ramps flat and does all tone work through the colour matrix
+        let target = fx::gamma_ramp(&if self.mode == 2 { Fine::default() } else { *fine });
         let mut worst = 1.0f64;
         let mut prim = 0.0f64;
         for m in monitors() {
@@ -181,13 +182,14 @@ impl Engine {
         self.last = Some((sat, vib, hue, *fine));
         self.expect = (prim > 0.0).then(|| fx::lerp_ramp(&target, prim)[1][128]);
         let ramp_ok = worst >= 0.3;
+        let use_matrix = self.mode == 2 || (self.mode == 0 && !ramp_ok);
         let mut cm = fx::color_matrix(sat, vib, hue);
         let mut note = String::new();
-        if !ramp_ok && !neutral_fine {
-            // Windows refuses ramps: do the tone curve through the colour matrix instead.
+        if use_matrix && !neutral_fine {
+            // ramps refused (or matrix mode chosen): do the tone curve through the colour matrix instead.
             cm = fx::mul(&fx::tone_matrix(fine), &cm);
-            note = "gamma ramp blocked, using matrix fallback".to_string();
-        } else if worst < 1.0 {
+            note = if self.mode == 2 { "matrix mode".to_string() } else { "gamma ramp blocked, using matrix fallback".to_string() };
+        } else if worst < 1.0 && self.mode != 2 {
             note = format!("Windows limited the ramp to {:.0}%", worst * 100.0);
         }
         if self.mag {
@@ -196,19 +198,6 @@ impl Engine {
             note = "Magnification API unavailable".to_string();
         }
         note
-    }
-
-    /// Names of the graphics adapters, plus a note when an NVIDIA card is present.
-    pub fn gpus(&self) -> String {
-        let mut names: Vec<String> = Vec::new();
-        for m in monitors() {
-            if !m.gpu.is_empty() && !names.contains(&m.gpu) { names.push(m.gpu); }
-        }
-        let mut out = names.join(", ");
-        if names.iter().any(|n| n.to_ascii_uppercase().contains("NVIDIA")) {
-            out.push_str("  (NVIDIA: colours are re-applied automatically if the driver resets them)");
-        }
-        out
     }
 
     /// Drivers (NVIDIA especially) reset gamma ramps after a mode change, a game exiting or a control-panel
@@ -222,6 +211,21 @@ impl Engine {
             return Some(format!("re-applied after the driver reset the colours. {}", self.apply(sat, vib, hue, &fine)));
         }
         None
+    }
+
+    /// Auto -> Ramp only -> Matrix only -> Auto. Returns the new label.
+    pub fn cycle_mode(&mut self) -> &'static str {
+        self.mode = (self.mode + 1) % 3;
+        self.mode_label()
+    }
+    pub fn mode(&self) -> u8 { self.mode }
+    pub fn set_mode(&mut self, m: u8) { self.mode = m.min(2); }
+    pub fn mode_label(&self) -> &'static str {
+        match self.mode { 0 => "Auto", 1 => "Ramp", _ => "Matrix" }
+    }
+    pub fn reapply(&mut self) -> Option<String> {
+        let (sat, vib, hue, fine) = self.last?;
+        Some(self.apply(sat, vib, hue, &fine))
     }
 
     pub fn reset_all(&mut self) {

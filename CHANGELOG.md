@@ -1,5 +1,14 @@
 # Taccvis changelog
 
+## 0.3.0
+- Settings are saved and restored: all Display sliders, the display Mode, the open tab, and the whole Audio setup (bands, effects, on/off). Stored in %APPDATA%\Taccvis\settings.txt.
+- Saved colours are applied again when the app starts.
+
+## 0.2.5
+- Fixed display control on NVIDIA (and other) cards: monitors are now opened with the "DISPLAY" driver name, as Windows expects. Before, only the primary monitor's fallback path worked.
+- New Display "Mode" button: Auto / Ramp / Matrix. Matrix mode does everything through the colour matrix, for setups where the driver ignores Windows gamma ramps.
+- Equalizer APO setup no longer flickers: status checks are read-only and the config file is only rewritten when its content changes, so Equalizer APO is not made to reload every few seconds.
+
 ## 0.2.4
 - Detects the graphics card (shown on the Display tab); on NVIDIA cards, colours are re-applied automatically when the driver resets them (mode change, game exit, control-panel change).
 - Checks for Equalizer APO at startup and every 2 seconds, so installing or setting it up while Taccvis is open is picked up without a restart. The status turns amber when it is missing or needs setup.

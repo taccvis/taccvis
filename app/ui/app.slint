@@ -186,6 +186,8 @@ export component App inherits Window {
     in property <bool> a-missing;
     callback changed();
     callback reset();
+    in property <string> mode-label: "Auto";
+    callback cycle-mode();
     callback a-changed();
     callback a-band-gain(int, float);
     callback a-band-pick(int);
@@ -253,6 +255,7 @@ export component App inherits Window {
                 HorizontalLayout {
                     height: 38px; spacing: 12px;
                     Text { text: root.gpu + (root.gpu != "" && root.status != "" ? "   |   " : "") + root.status; color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Btn { width: 150px; text: "Mode: " + root.mode-label; clicked => { root.cycle-mode(); } }
                     Rectangle {
                         width: 110px; border-radius: 10px; background: rb.has-hover ? #333333 : #2a2a2a;
                         Text { text: "Reset"; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
