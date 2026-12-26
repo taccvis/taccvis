@@ -51,6 +51,7 @@ const FRACTIONS: [f64; 7] = [1.0, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1];
 struct Monitor {
     name: [u16; 32],
     primary: bool,
+    gpu: String,
 }
 
 fn monitors() -> Vec<Monitor> {
@@ -62,7 +63,8 @@ fn monitors() -> Vec<Monitor> {
             break;
         }
         if dd.state_flags & ACTIVE != 0 {
-            out.push(Monitor { name: dd.device_name, primary: dd.state_flags & PRIMARY != 0 });
+            let end = dd.device_string.iter().position(|&c| c == 0).unwrap_or(dd.device_string.len());
+            out.push(Monitor { name: dd.device_name, primary: dd.state_flags & PRIMARY != 0, gpu: String::from_utf16_lossy(&dd.device_string[..end]) });
         }
     }
     out
@@ -114,6 +116,18 @@ fn try_ramp(mon: &Monitor, target: &Ramp) -> f64 {
     0.0
 }
 
+/// Current value of the green channel at index 128 on this monitor (None if it cannot be read).
+fn probe(mon: &Monitor) -> Option<u16> {
+    unsafe {
+        let dc = CreateDCW(std::ptr::null(), mon.name.as_ptr(), std::ptr::null(), std::ptr::null());
+        if dc.is_null() { return None; }
+        let mut back = vec![0u16; 768];
+        let ok = GetDeviceGammaRamp(dc, back.as_mut_ptr() as *mut c_void) != 0;
+        DeleteDC(dc);
+        ok.then(|| back[256 + 128])
+    }
+}
+
 fn set_matrix(m: &Mat) -> bool {
     let mut e = MAGCOLOREFFECT { transform: [[0.0; 5]; 5] };
     for i in 0..5 {
@@ -124,13 +138,33 @@ fn set_matrix(m: &Mat) -> bool {
     unsafe { MagSetFullscreenColorEffect(&e) != 0 }
 }
 
+/// Names of the graphics adapters Windows reports (e.g. "NVIDIA GeForce RTX 4070"), without duplicates.
+pub fn gpus() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for i in 0..16 {
+        let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
+        if unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut dd, 0) } == 0 {
+            break;
+        }
+        let n = dd.device_string.iter().position(|&c| c == 0).unwrap_or(dd.device_string.len());
+        let name = String::from_utf16_lossy(&dd.device_string[..n]);
+        if !name.is_empty() && !name.to_lowercase().contains("basic") && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 pub struct Engine {
     mag: bool,
+    last: Option<(f64, f64, f64, Fine)>,
+    expect: Option<u16>, // what the primary monitor's ramp should read back as
 }
 
 impl Engine {
     pub fn new() -> Self {
-        Engine { mag: unsafe { MagInitialize() != 0 } }
+        Engine { mag: unsafe { MagInitialize() != 0 }, last: None, expect: None }
     }
 
     /// Apply everything. Returns a short status line for the UI.
@@ -138,9 +172,14 @@ impl Engine {
         let neutral_fine = *fine == Fine::default();
         let target = fx::gamma_ramp(fine);
         let mut worst = 1.0f64;
+        let mut prim = 0.0f64;
         for m in monitors() {
-            worst = worst.min(try_ramp(&m, &target));
+            let t = try_ramp(&m, &target);
+            if m.primary { prim = t; }
+            worst = worst.min(t);
         }
+        self.last = Some((sat, vib, hue, *fine));
+        self.expect = (prim > 0.0).then(|| fx::lerp_ramp(&target, prim)[1][128]);
         let ramp_ok = worst >= 0.3;
         let mut cm = fx::color_matrix(sat, vib, hue);
         let mut note = String::new();
@@ -157,6 +196,32 @@ impl Engine {
             note = "Magnification API unavailable".to_string();
         }
         note
+    }
+
+    /// Names of the graphics adapters, plus a note when an NVIDIA card is present.
+    pub fn gpus(&self) -> String {
+        let mut names: Vec<String> = Vec::new();
+        for m in monitors() {
+            if !m.gpu.is_empty() && !names.contains(&m.gpu) { names.push(m.gpu); }
+        }
+        let mut out = names.join(", ");
+        if names.iter().any(|n| n.to_ascii_uppercase().contains("NVIDIA")) {
+            out.push_str("  (NVIDIA: colours are re-applied automatically if the driver resets them)");
+        }
+        out
+    }
+
+    /// Drivers (NVIDIA especially) reset gamma ramps after a mode change, a game exiting or a control-panel
+    /// change. Call this on a timer: if the primary monitor's ramp no longer reads back as ours, apply again.
+    pub fn reassert(&mut self) -> Option<String> {
+        let (sat, vib, hue, fine) = self.last?;
+        let want = self.expect?;
+        let prim = monitors().into_iter().find(|m| m.primary)?;
+        let now = probe(&prim)?;
+        if (now as i32 - want as i32).abs() > 2048 {
+            return Some(format!("re-applied after the driver reset the colours. {}", self.apply(sat, vib, hue, &fine)));
+        }
+        None
     }
 
     pub fn reset_all(&mut self) {

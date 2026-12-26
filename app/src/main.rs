@@ -15,6 +15,8 @@ mod win {
     impl Engine {
         pub fn new() -> Self { Engine }
         pub fn apply(&mut self, _: f64, _: f64, _: f64, _: &Fine) -> String { "display control needs Windows".into() }
+        pub fn gpus(&self) -> String { String::new() }
+        pub fn reassert(&mut self) -> Option<String> { None }
         pub fn reset_all(&mut self) {}
     }
 }
@@ -26,6 +28,11 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 slint::include_modules!();
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(any(windows, feature = "typecheck"))]
+fn gpu_names() -> Vec<String> { win::gpus() }
+#[cfg(not(any(windows, feature = "typecheck")))]
+fn gpu_names() -> Vec<String> { Vec::new() }
 
 fn fine_of(ui: &App) -> fx::Fine {
     fx::Fine {
@@ -40,6 +47,7 @@ struct AState {
     a: Audio,
     sel: usize,
     dir: Option<PathBuf>,
+    last: apo::Status,
 }
 
 fn fmt_freq(f: f64) -> String {
@@ -102,6 +110,13 @@ fn refresh(ui: &App, st: &AState, model: &VecModel<BandUi>) {
     let (pre, peak) = audio::total_preamp(a);
     ui.set_a_peak(format!("peak {:+.1} dB, preamp {:+.1} dB", peak, pre).into());
     let s = apo::status(&st.dir);
+    ui.set_a_has_config(apo::configurator(&st.dir).is_some());
+    ui.set_apo_state(match s { apo::Status::Missing => 0, apo::Status::Setup => 1, apo::Status::Ready => 2 });
+    ui.set_apo_text(match s {
+        apo::Status::Missing => "Equalizer APO: not installed",
+        apo::Status::Setup => "Equalizer APO: needs setup",
+        apo::Status::Ready => "Equalizer APO: ready",
+    }.into());
     ui.set_a_can_setup(s == apo::Status::Setup);
     ui.set_a_missing(s == apo::Status::Missing);
     ui.set_a_status(match s {
@@ -144,15 +159,22 @@ fn pick_file() -> Option<String> { None }
 fn main() -> Result<(), slint::PlatformError> {
     let ui = App::new()?;
     ui.set_version(VERSION.into());
+    let gpus = gpu_names();
+    let nvidia = gpus.iter().any(|g| g.to_lowercase().contains("nvidia"));
+    ui.set_gpu(gpus.join(", ").into());
 
     // ---- display ----
     let engine = Rc::new(RefCell::new(win::Engine::new()));
     let apply = {
         let w = ui.as_weak();
         let engine = engine.clone();
+        let nvidia = nvidia;
         move || {
             if let Some(ui) = w.upgrade() {
-                let note = engine.borrow_mut().apply(ui.get_sat() as f64, ui.get_vib() as f64, ui.get_hue() as f64, &fine_of(&ui));
+                let mut note = engine.borrow_mut().apply(ui.get_sat() as f64, ui.get_vib() as f64, ui.get_hue() as f64, &fine_of(&ui));
+                if nvidia && note.contains("blocked") {
+                    note.push_str(" (NVIDIA: in NVIDIA Control Panel > Adjust desktop colour settings, pick \"Use NVIDIA settings\" and set the NVIDIA sliders to default)");
+                }
                 ui.set_status(note.into());
             }
         }
@@ -172,8 +194,20 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    ui.set_status(format!("GPU: {}", engine.borrow().gpus()).into());
+    let display_timer = slint::Timer::default();
+    {
+        let w = ui.as_weak();
+        let engine = engine.clone();
+        display_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
+            if let Some(note) = engine.borrow_mut().reassert() {
+                if let Some(ui) = w.upgrade() { ui.set_status(note.into()); }
+            }
+        });
+    }
+
     // ---- audio ----
-    let st = Rc::new(RefCell::new(AState { a: Audio::default(), sel: 0, dir: apo::find_dir() }));
+    let st = Rc::new(RefCell::new(AState { a: Audio::default(), sel: 0, dir: apo::find_dir(), last: apo::Status::Missing }));
     let model = Rc::new(VecModel::<BandUi>::default());
     ui.set_bands(ModelRc::from(model.clone()));
     push_scalars(&ui, &st.borrow().a);
@@ -226,6 +260,46 @@ fn main() -> Result<(), slint::PlatformError> {
         e(&|_, s| s.dir = apo::find_dir()); // status updates once the admin step finished; press again to refresh
     }); }
     ui.on_a_get(|| apo::open_url(apo::URL));
+    { let e = edit.clone(); ui.on_a_recheck(move || e(&|_, s| s.dir = apo::find_dir())); }
+    { let st = st.clone(); ui.on_a_config(move || { if let Some(p) = apo::configurator(&st.borrow().dir) { apo::open_url(&p); } }); }
+
+    // Keep checking for Equalizer APO: picks it up as soon as the user installs or sets it up.
+    let timer = slint::Timer::default();
+    {
+        let (w, st, model) = (ui.as_weak(), st.clone(), model.clone());
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
+            let Some(ui) = w.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let dir = apo::find_dir();
+            let status = apo::status(&dir);
+            if status != s.last || dir != s.dir {
+                s.dir = dir;
+                s.last = status;
+                if status == apo::Status::Ready { apo::write(&s.dir, &audio::config_text(&s.a)); }
+                refresh(&ui, &s, &model);
+            }
+        });
+    }
+
+    // Check for Equalizer APO now and keep checking, so installing / setting it up while Taccvis is open is noticed.
+    let apo_timer = slint::Timer::default();
+    {
+        let w = ui.as_weak();
+        let st = st.clone();
+        let model = model.clone();
+        let prev = std::cell::Cell::new(apo::status(&st.borrow().dir));
+        apo_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
+            let Some(ui) = w.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            s.dir = apo::find_dir();
+            let now = apo::status(&s.dir);
+            if now != prev.get() {
+                prev.set(now);
+                if now == apo::Status::Ready { apo::write(&s.dir, &audio::config_text(&s.a)); }
+                refresh(&ui, &s, &model);
+            }
+        });
+    }
 
     // write the initial (flat) config only if the engine is ready
     apo::write(&st.borrow().dir, &audio::config_text(&st.borrow().a));
@@ -238,5 +312,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let _ = (SharedString::new(), Kind::Pk);
-    ui.run()
+    let r = ui.run();
+    drop(timer);
+    r
 }

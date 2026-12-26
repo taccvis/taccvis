@@ -31,5 +31,7 @@ $sh = New-Object -ComObject WScript.Shell
 foreach ($lnk in @("$([Environment]::GetFolderPath('Desktop'))\Taccvis.lnk", "$([Environment]::GetFolderPath('Programs'))\Taccvis.lnk")) {
     $s = $sh.CreateShortcut($lnk); $s.TargetPath = "$dir\Taccvis.exe"; $s.WorkingDirectory = $dir; $s.Save()
 }
+$apo = (Test-Path 'HKLM:\SOFTWARE\EqualizerAPO') -or (Test-Path "$env:ProgramFiles\EqualizerAPO\config")
+if (-not $apo) { Write-Host "`nNote: Equalizer APO is not installed. The Audio tab needs it: https://sourceforge.net/projects/equalizerapo/" -ForegroundColor Yellow }
 Write-Host "`nDone. Taccvis is on your Desktop and in the Start Menu." -ForegroundColor Green
 Start-Process "$dir\Taccvis.exe"

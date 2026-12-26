@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-
-=======
 # Taccvis
 
 A small Windows tuner for your **screen colour** and your **system audio**, in one window.
@@ -16,13 +13,14 @@ Written in Rust with the Slint UI toolkit.
 - Applied through per-monitor gamma ramps, with a colour-matrix fallback when Windows refuses ramps
 - Double-click any slider to reset it; **Reset** puts everything back
 - Your screen is returned to normal when you close the app
+- Shows your graphics card; on NVIDIA cards the colours are re-applied automatically if the driver resets them
 
 **Audio**
 - Parametric equaliser with 2 to 16 bands (type, frequency, Q and gain per band)
 - Live response curve, presets (Flat, Bass, Vocal, Treble, Loudness, Night)
 - Preamp, bass boost, clarity, stereo width, high-pass and low-pass, automatic headroom
 - Imports Equalizer APO / AutoEq text files
-- Needs the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) engine, which does the actual processing
+- Needs the free [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) engine, which does the actual processing. Taccvis checks for it at startup and while running, and tells you if it is missing
 
 **Mixer** - coming next.
 
@@ -80,4 +78,3 @@ Bump `version` in `app/Cargo.toml`, add a line to `CHANGELOG.md`, then:
 GitHub Actions builds the exe and attaches it to a new release. You can also run **Build Taccvis** manually from the Actions tab.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
->>>>>>> d6a4233 (Add README)

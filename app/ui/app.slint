@@ -159,6 +159,9 @@ export component App inherits Window {
     in-out property <string> status: "";
     in-out property <int> tab: 0;
     in property <string> version;
+    in property <string> gpu;
+    in property <string> apo-text;
+    in property <int> apo-state;   // 0 missing, 1 needs setup, 2 ready
     // audio
     in-out property <bool> a-on: true;
     in-out property <bool> a-auto: true;
@@ -194,6 +197,9 @@ export component App inherits Window {
     callback a-import();
     callback a-setup();
     callback a-get();
+    callback a-recheck();
+    callback a-config();
+    in property <bool> a-has-config;
 
     HorizontalLayout {
         padding: 14px; spacing: 14px;
@@ -205,7 +211,13 @@ export component App inherits Window {
                 NavItem { text: "Display"; active: root.tab == 0; clicked => { root.tab = 0; } }
                 NavItem { text: "Audio";   active: root.tab == 1; clicked => { root.tab = 1; } }
                 NavItem { text: "Mixer";   active: root.tab == 2; clicked => { root.tab = 2; } }
-                Rectangle { height: 400px; }
+                Rectangle { height: 340px; }
+                HorizontalLayout {
+                    spacing: 6px; height: 16px;
+                    Rectangle { width: 8px; height: 8px; y: 4px; border-radius: 4px;
+                        background: root.apo-state == 2 ? #4caf50 : (root.apo-state == 1 ? #e0a030 : #d05050); }
+                    Text { text: root.apo-text; color: #9a9a9a; font-size: 11px; }
+                }
                 Text { text: "v" + root.version; color: #666666; font-size: 11px; }
             }
         }
@@ -240,7 +252,7 @@ export component App inherits Window {
                 }
                 HorizontalLayout {
                     height: 38px; spacing: 12px;
-                    Text { text: root.status; color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: root.gpu + (root.gpu != "" && root.status != "" ? "   |   " : "") + root.status; color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                     Rectangle {
                         width: 110px; border-radius: 10px; background: rb.has-hover ? #333333 : #2a2a2a;
                         Text { text: "Reset"; color: white; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
@@ -326,7 +338,9 @@ export component App inherits Window {
                 }
                 HorizontalLayout {
                     height: 30px; spacing: 10px;
-                    Text { text: root.a-status + (root.a-peak != "" ? "   |   " + root.a-peak : ""); color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: root.a-status + (root.a-peak != "" ? "   |   " + root.a-peak : ""); color: (root.a-missing || root.a-can-setup) ? #e8b060 : #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Btn { width: 80px; text: "Re-check"; clicked => { root.a-recheck(); } }
+                    if root.a-has-config: Btn { width: 120px; text: "Open Configurator"; clicked => { root.a-config(); } }
                     if root.a-can-setup: Btn { width: 120px; text: "Set up (admin)"; clicked => { root.a-setup(); } }
                     if root.a-missing: Btn { width: 120px; text: "Get Equalizer APO"; clicked => { root.a-get(); } }
                 }

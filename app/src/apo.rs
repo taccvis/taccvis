@@ -86,3 +86,9 @@ pub fn open_url(url: &str) {
 }
 #[cfg(not(any(windows, feature = "typecheck")))]
 pub fn open_url(_: &str) {}
+
+/// Equalizer APO's own settings program, so users can tick their playback device.
+pub fn configurator(dir: &Option<PathBuf>) -> Option<String> {
+    let p = dir.as_ref()?.parent()?.join("Configurator.exe");
+    p.is_file().then(|| p.to_string_lossy().into_owned())
+}

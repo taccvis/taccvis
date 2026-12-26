@@ -1,5 +1,9 @@
 # Taccvis changelog
 
+## 0.2.4
+- Detects the graphics card (shown on the Display tab); on NVIDIA cards, colours are re-applied automatically when the driver resets them (mode change, game exit, control-panel change).
+- Checks for Equalizer APO at startup and every 2 seconds, so installing or setting it up while Taccvis is open is picked up without a restart. The status turns amber when it is missing or needs setup.
+
 ## 0.2.3
 - EQ curve is aligned to the faders: each band's frequency sits directly above its fader.
 - Curve runs edge to edge; highlight and line are now one shape so they always match.
