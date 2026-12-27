@@ -25,6 +25,12 @@ Written in Rust with the Slint UI toolkit.
 
 **Mixer** - coming next.
 
+**Everywhere**
+- Named profiles for Display and Audio
+- Hover tooltips; click a slider and use the arrow keys for fine steps (Shift = x10)
+- Closes to the system tray so your colours and EQ stay applied (right-click the tray icon > Quit)
+- Checks GitHub for new versions
+
 ## Install
 
 **Easiest: download the exe**

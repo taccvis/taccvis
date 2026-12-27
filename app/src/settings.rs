@@ -18,13 +18,15 @@ pub struct Settings {
     pub mode: u8,
     pub tab: i32,
     pub audio: Audio,
+    pub cur_disp: String,  // name of the last display profile used
+    pub cur_audio: String, // name of the last audio profile used
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let mut disp = [0.0; 13];
         for (i, d) in DISP.iter().enumerate() { disp[i] = d.3; }
-        Settings { found: false, disp, mode: 0, tab: 0, audio: Audio::default() }
+        Settings { found: false, disp, mode: 0, tab: 0, audio: Audio::default(), cur_disp: String::new(), cur_audio: String::new() }
     }
 }
 
@@ -34,14 +36,22 @@ pub fn path() -> Option<PathBuf> {
     Some(base.join("Taccvis").join("settings.txt"))
 }
 
+pub fn disp_lines(d: &[f64; 13]) -> String {
+    DISP.iter().enumerate().map(|(i, k)| format!("{}={}\n", k.0, d[i])).collect()
+}
+
+pub fn audio_lines(a: &Audio) -> String {
+    let mut t = format!("audio.enabled={}\naudio.preamp={}\naudio.bass={}\naudio.clarity={}\naudio.width={}\naudio.hp={}\naudio.lp={}\n",
+        a.enabled as u8, a.preamp, a.bass, a.clarity, a.width, a.hp, a.lp);
+    for b in &a.bands { t.push_str(&format!("band={},{},{},{}\n", b.kind.label(), b.f, b.g, b.q)); }
+    t
+}
+
 pub fn to_text(s: &Settings) -> String {
     let mut t = String::from("# Taccvis settings (edited by the app)\n");
-    for (i, d) in DISP.iter().enumerate() { t.push_str(&format!("{}={}\n", d.0, s.disp[i])); }
-    t.push_str(&format!("mode={}\ntab={}\n", s.mode, s.tab));
-    let a = &s.audio;
-    t.push_str(&format!("audio.enabled={}\naudio.auto={}\naudio.preamp={}\naudio.bass={}\naudio.clarity={}\naudio.width={}\naudio.hp={}\naudio.lp={}\n",
-        a.enabled as u8, a.auto as u8, a.preamp, a.bass, a.clarity, a.width, a.hp, a.lp));
-    for b in &a.bands { t.push_str(&format!("band={},{},{},{}\n", b.kind.label(), b.f, b.g, b.q)); }
+    t.push_str(&disp_lines(&s.disp));
+    t.push_str(&format!("mode={}\ntab={}\nprofile.display={}\nprofile.audio={}\n", s.mode, s.tab, s.cur_disp, s.cur_audio));
+    t.push_str(&audio_lines(&s.audio));
     t
 }
 
@@ -60,8 +70,9 @@ pub fn from_text(text: &str) -> Settings {
         match k {
             "mode" => if let Some(n) = num { s.mode = (n as i64).clamp(0, 2) as u8 },
             "tab" => if let Some(n) = num { s.tab = (n as i64).clamp(0, 2) as i32 },
+            "profile.display" => s.cur_disp = v.to_string(),
+            "profile.audio" => s.cur_audio = v.to_string(),
             "audio.enabled" => s.audio.enabled = v == "1",
-            "audio.auto" => s.audio.auto = v == "1",
             "audio.preamp" => if let Some(n) = num { s.audio.preamp = n.clamp(-20.0, 20.0) },
             "audio.bass" => if let Some(n) = num { s.audio.bass = n.clamp(0.0, 15.0) },
             "audio.clarity" => if let Some(n) = num { s.audio.clarity = n.clamp(0.0, 15.0) },
@@ -109,11 +120,12 @@ mod tests {
         let mut s = Settings::default();
         s.disp[0] = 130.0; s.disp[5] = 1.25; s.mode = 2; s.tab = 1;
         s.audio.enabled = false; s.audio.preamp = -2.5; s.audio.lp = 16000.0;
-        s.audio.bands[3].g = 4.5; s.audio.add_band();
+        s.audio.bands[3].g = 4.5; s.audio.add_band(); s.cur_disp = "Gaming".into(); s.cur_audio = "Warm".into();
         let back = from_text(&to_text(&s));
         assert_eq!(back.disp, s.disp);
         assert_eq!((back.mode, back.tab), (2, 1));
         assert_eq!(back.audio, s.audio);
+        assert_eq!((back.cur_disp.as_str(), back.cur_audio.as_str()), ("Gaming", "Warm"));
     }
 
     #[test]

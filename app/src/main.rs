@@ -5,7 +5,10 @@
 mod apo;
 mod audio;
 mod fx;
+mod profiles;
 mod settings;
+mod tray;
+mod update;
 #[cfg(any(windows, feature = "typecheck"))]
 mod win;
 #[cfg(not(any(windows, feature = "typecheck")))]
@@ -63,12 +66,38 @@ fn eff_status(s: &AState) -> apo::Status {
     }
 }
 
-fn snapshot(ui: &App, engine: &win::Engine, a: &Audio) -> settings::Settings {
+fn disp_vals(ui: &App) -> [f64; 13] {
     let d = [ui.get_sat(), ui.get_vib(), ui.get_hue(), ui.get_bri(), ui.get_con(), ui.get_gam(), ui.get_temp(),
              ui.get_hil(), ui.get_sha(), ui.get_blk(), ui.get_wht(), ui.get_sti(), ui.get_hti()];
-    let mut disp = [0.0; 13];
-    for (i, v) in d.iter().enumerate() { disp[i] = *v as f64; }
-    settings::Settings { found: true, disp, mode: engine.mode(), tab: ui.get_tab(), audio: a.clone() }
+    let mut out = [0.0; 13];
+    for (i, v) in d.iter().enumerate() { out[i] = *v as f64; }
+    out
+}
+
+fn set_disp_vals(ui: &App, d: &[f64; 13]) {
+    ui.set_sat(d[0] as f32); ui.set_vib(d[1] as f32); ui.set_hue(d[2] as f32);
+    ui.set_bri(d[3] as f32); ui.set_con(d[4] as f32); ui.set_gam(d[5] as f32); ui.set_temp(d[6] as f32);
+    ui.set_hil(d[7] as f32); ui.set_sha(d[8] as f32); ui.set_blk(d[9] as f32); ui.set_wht(d[10] as f32);
+    ui.set_sti(d[11] as f32); ui.set_hti(d[12] as f32);
+}
+
+/// Saved profiles plus which one is currently selected in each tab.
+struct Prof { p: profiles::Profiles, cur_disp: String, cur_aud: String }
+
+fn push_profiles(ui: &App, pr: &Prof) {
+    let d: Vec<SharedString> = pr.p.display_names().into_iter().map(Into::into).collect();
+    let a: Vec<SharedString> = pr.p.audio_names().into_iter().map(Into::into).collect();
+    ui.set_disp_profiles(ModelRc::new(VecModel::from(d)));
+    ui.set_aud_profiles(ModelRc::new(VecModel::from(a)));
+    ui.set_disp_profile(pr.cur_disp.clone().into());
+    ui.set_aud_profile(pr.cur_aud.clone().into());
+}
+
+fn snapshot(ui: &App, engine: &win::Engine, a: &Audio, pr: &Prof) -> settings::Settings {
+    settings::Settings {
+        found: true, disp: disp_vals(ui), mode: engine.mode(), tab: ui.get_tab(), audio: a.clone(),
+        cur_disp: pr.cur_disp.clone(), cur_audio: pr.cur_aud.clone(),
+    }
 }
 
 fn fmt_freq(f: f64) -> String {
@@ -149,7 +178,6 @@ fn refresh(ui: &App, st: &AState, model: &VecModel<BandUi>) {
 
 fn pull_scalars(ui: &App, a: &mut Audio) {
     a.enabled = ui.get_a_on();
-    a.auto = ui.get_a_auto();
     a.preamp = ui.get_a_pre() as f64;
     a.bass = ui.get_a_bass() as f64;
     a.clarity = ui.get_a_clar() as f64;
@@ -159,7 +187,7 @@ fn pull_scalars(ui: &App, a: &mut Audio) {
 }
 
 fn push_scalars(ui: &App, a: &Audio) {
-    ui.set_a_on(a.enabled); ui.set_a_auto(a.auto);
+    ui.set_a_on(a.enabled);
     ui.set_a_pre(a.preamp as f32); ui.set_a_bass(a.bass as f32); ui.set_a_clar(a.clarity as f32);
     ui.set_a_width(a.width as f32); ui.set_a_hp(a.hp as f32); ui.set_a_lp(a.lp as f32);
 }
@@ -184,23 +212,20 @@ fn main() -> Result<(), slint::PlatformError> {
     let nvidia = gpus.iter().any(|g| g.to_lowercase().contains("nvidia"));
     ui.set_gpu(gpus.join(", ").into());
 
-    // ---- display ----
+    // ---- settings + profiles ----
     let engine = Rc::new(RefCell::new(win::Engine::new()));
     let saved = settings::load();
     let dirty = Rc::new(std::cell::Cell::new(false));
+    let prof = Rc::new(RefCell::new(Prof { p: profiles::Profiles::load(), cur_disp: saved.cur_disp.clone(), cur_aud: saved.cur_audio.clone() }));
     engine.borrow_mut().set_mode(saved.mode);
-    {
-        let d = &saved.disp;
-        ui.set_sat(d[0] as f32); ui.set_vib(d[1] as f32); ui.set_hue(d[2] as f32);
-        ui.set_bri(d[3] as f32); ui.set_con(d[4] as f32); ui.set_gam(d[5] as f32); ui.set_temp(d[6] as f32);
-        ui.set_hil(d[7] as f32); ui.set_sha(d[8] as f32); ui.set_blk(d[9] as f32); ui.set_wht(d[10] as f32);
-        ui.set_sti(d[11] as f32); ui.set_hti(d[12] as f32);
-        ui.set_tab(saved.tab);
-    }
+    set_disp_vals(&ui, &saved.disp);
+    ui.set_tab(saved.tab);
+    push_profiles(&ui, &prof.borrow());
+
+    // ---- display ----
     let apply = {
         let w = ui.as_weak();
         let engine = engine.clone();
-        let nvidia = nvidia;
         let dirty = dirty.clone();
         move || {
             dirty.set(true);
@@ -220,16 +245,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let w = ui.as_weak();
         let apply = apply.clone();
         ui.on_reset(move || {
-            if let Some(ui) = w.upgrade() {
-                ui.set_sat(100.0); ui.set_vib(0.0); ui.set_hue(0.0);
-                ui.set_bri(0.0); ui.set_con(100.0); ui.set_gam(1.0); ui.set_temp(0.0);
-                ui.set_hil(0.0); ui.set_sha(0.0); ui.set_blk(0.0); ui.set_wht(0.0);
-                ui.set_sti(0.0); ui.set_hti(0.0);
-            }
+            if let Some(ui) = w.upgrade() { set_disp_vals(&ui, &settings::Settings::default().disp); }
             apply();
         });
     }
-
     ui.set_mode_label(engine.borrow().mode_label().into());
     {
         let w = ui.as_weak();
@@ -242,6 +261,49 @@ fn main() -> Result<(), slint::PlatformError> {
                 ui.set_mode_label(engine.borrow().mode_label().into());
                 if let Some(n) = note { ui.set_status(n.into()); }
             }
+        });
+    }
+    // display profiles
+    {
+        let (w, prof, apply) = (ui.as_weak(), prof.clone(), apply.clone());
+        ui.on_disp_profile_pick(move |i| {
+            let Some(ui) = w.upgrade() else { return };
+            let picked = prof.borrow().p.display.get(i as usize).cloned();
+            if let Some((name, vals)) = picked {
+                set_disp_vals(&ui, &vals);
+                prof.borrow_mut().cur_disp = name;
+                push_profiles(&ui, &prof.borrow());
+                apply();
+            }
+        });
+    }
+    {
+        let (w, prof, dirty) = (ui.as_weak(), prof.clone(), dirty.clone());
+        ui.on_disp_profile_save(move |typed| {
+            let Some(ui) = w.upgrade() else { return };
+            let name = profiles::clean_name(&typed).or_else(|| profiles::clean_name(&prof.borrow().cur_disp)).unwrap_or_else(|| "Profile".to_string());
+            let mut pr = prof.borrow_mut();
+            pr.p.upsert_display(&name, disp_vals(&ui));
+            pr.cur_disp = name.clone();
+            pr.p.save();
+            push_profiles(&ui, &pr);
+            dirty.set(true);
+            ui.set_status(format!("saved display profile \"{}\"", name).into());
+        });
+    }
+    {
+        let (w, prof, dirty) = (ui.as_weak(), prof.clone(), dirty.clone());
+        ui.on_disp_profile_delete(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let mut pr = prof.borrow_mut();
+            let name = pr.cur_disp.clone();
+            if name.is_empty() { return; }
+            pr.p.remove_display(&name);
+            pr.cur_disp.clear();
+            pr.p.save();
+            push_profiles(&ui, &pr);
+            dirty.set(true);
+            ui.set_status(format!("deleted display profile \"{}\"", name).into());
         });
     }
     let display_timer = slint::Timer::default();
@@ -282,9 +344,17 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     { let e = edit.clone(); ui.on_a_changed(move || e(&|ui, s| pull_scalars(ui, &mut s.a))); }
     { let e = edit.clone(); ui.on_a_band_gain(move |i, g| e(&|_, s| {
-        if let Some(b) = s.a.bands.get_mut(i as usize) { b.g = ((g as f64) * 2.0).round() / 2.0; }
+        if let Some(b) = s.a.bands.get_mut(i as usize) { b.g = ((g as f64) * 10.0).round() / 10.0; }
     })); }
     { let e = edit.clone(); ui.on_a_band_pick(move |i| e(&|_, s| s.sel = i as usize)); }
+    { let e = edit.clone(); ui.on_a_band_step(move |d| e(&|_, s| {
+        let n = s.a.bands.len() as i32;
+        if n > 0 { s.sel = (s.sel as i32 + d).clamp(0, n - 1) as usize; }
+    })); }
+    { let e = edit.clone(); ui.on_a_band_nudge(move |d| e(&|_, s| {
+        let sel = s.sel;
+        if let Some(b) = s.a.bands.get_mut(sel) { b.g = (((b.g + d as f64) * 10.0).round() / 10.0).clamp(-12.0, 12.0); }
+    })); }
     { let e = edit.clone(); ui.on_a_sel_changed(move || e(&|ui, s| {
         let (p, q) = (ui.get_a_fpos(), ui.get_a_q());
         let sel = s.sel;
@@ -313,6 +383,153 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_a_get(|| apo::open_url(apo::URL));
     { let e = edit.clone(); ui.on_a_recheck(move || e(&|_, s| s.dir = apo::find_dir())); }
     { let st = st.clone(); ui.on_a_config(move || { if let Some(p) = apo::configurator(&st.borrow().dir) { apo::open_url(&p); } }); }
+    // audio profiles (bands + effects; the on/off switch is not part of a profile)
+    {
+        let (e, prof) = (edit.clone(), prof.clone());
+        ui.on_aud_profile_pick(move |i| {
+            let picked = prof.borrow().p.audio.get(i as usize).cloned();
+            if let Some((name, a)) = picked {
+                prof.borrow_mut().cur_aud = name;
+                e(&|ui, s| {
+                    let on = s.a.enabled;
+                    s.a = a.clone(); s.a.enabled = on; s.sel = 0;
+                    push_profiles(ui, &prof.borrow());
+                });
+            }
+        });
+    }
+    {
+        let (e, prof) = (edit.clone(), prof.clone());
+        ui.on_aud_profile_save(move |typed| {
+            e(&|ui, s| {
+                let mut pr = prof.borrow_mut();
+                let name = profiles::clean_name(&typed).or_else(|| profiles::clean_name(&pr.cur_aud)).unwrap_or_else(|| "Profile".to_string());
+                pr.p.upsert_audio(&name, &s.a);
+                pr.cur_aud = name.clone();
+                pr.p.save();
+                push_profiles(ui, &pr);
+            });
+        });
+    }
+    {
+        let (e, prof) = (edit.clone(), prof.clone());
+        ui.on_aud_profile_delete(move || {
+            e(&|ui, _| {
+                let mut pr = prof.borrow_mut();
+                let name = pr.cur_aud.clone();
+                if name.is_empty() { return; }
+                pr.p.remove_audio(&name);
+                pr.cur_aud.clear();
+                pr.p.save();
+                push_profiles(ui, &pr);
+            });
+        });
+    }
+
+    // ---- update checker ----
+    let update_url = std::sync::Arc::new(std::sync::Mutex::new(update::RELEASES.to_string()));
+    let check_updates: Rc<dyn Fn()> = {
+        let w = ui.as_weak();
+        let url = update_url.clone();
+        Rc::new(move || {
+            if let Some(ui) = w.upgrade() { ui.set_update_available(false); ui.set_update_text("Checking...".into()); }
+            let (weak, url) = (w.clone(), url.clone());
+            std::thread::spawn(move || {
+                let outcome = update::check(VERSION);
+                let _ = weak.upgrade_in_event_loop(move |ui| match outcome {
+                    update::Outcome::Available { tag, url: u } => {
+                        if let Ok(mut g) = url.lock() { *g = u; }
+                        ui.set_update_available(true);
+                        ui.set_update_text(format!("Update {}", tag).into());
+                    }
+                    update::Outcome::UpToDate => ui.set_update_text("Up to date".into()),
+                    update::Outcome::Failed => ui.set_update_text("Couldn't check for updates".into()),
+                });
+            });
+        })
+    };
+    { let c = check_updates.clone(); ui.on_check_update(move || c()); }
+    { let url = update_url.clone(); ui.on_open_update(move || { let u = url.lock().map(|g| g.clone()).unwrap_or_default(); apo::open_url(&u); }); }
+    check_updates();
+
+    // ---- saving, window chrome, tray ----
+    let save_now = {
+        let (w, st, engine, prof) = (ui.as_weak(), st.clone(), engine.clone(), prof.clone());
+        Rc::new(move || {
+            if let Some(ui) = w.upgrade() { settings::save(&snapshot(&ui, &engine.borrow(), &st.borrow().a, &prof.borrow())); }
+        })
+    };
+    let save_timer = slint::Timer::default();
+    {
+        let (w, dirty, save_now) = (ui.as_weak(), dirty.clone(), save_now.clone());
+        let last_tab = std::cell::Cell::new(saved.tab);
+        save_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
+            let Some(ui) = w.upgrade() else { return };
+            if ui.get_tab() != last_tab.get() { last_tab.set(ui.get_tab()); dirty.set(true); }
+            if dirty.replace(false) { save_now(); }
+        });
+    }
+
+    let tray = tray::create();
+    let has_tray = tray.is_some();
+    // Quit for real: save, give the screen back untouched, stop the event loop.
+    let quit: Rc<dyn Fn()> = {
+        let (engine, save_now) = (engine.clone(), save_now.clone());
+        Rc::new(move || {
+            save_now();
+            engine.borrow_mut().reset_all();
+            let _ = slint::quit_event_loop();
+        })
+    };
+    // Close button: hide to the tray (colours and EQ stay applied); without a tray, quit.
+    let close: Rc<dyn Fn()> = {
+        let (w, quit, save_now) = (ui.as_weak(), quit.clone(), save_now.clone());
+        Rc::new(move || {
+            if has_tray {
+                save_now();
+                if let Some(ui) = w.upgrade() { let _ = ui.hide(); }
+            } else { quit(); }
+        })
+    };
+    { let c = close.clone(); ui.on_win_close(move || c()); }
+    {
+        let w = ui.as_weak();
+        ui.on_win_minimize(move || { if let Some(ui) = w.upgrade() { ui.window().set_minimized(true); } });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_win_fullscreen(move || {
+            if let Some(ui) = w.upgrade() { let win = ui.window(); win.set_fullscreen(!win.is_fullscreen()); }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        ui.on_win_drag(move |dx, dy| {
+            if let Some(ui) = w.upgrade() {
+                let win = ui.window();
+                if win.is_fullscreen() { return; }
+                let sf = win.scale_factor();
+                let p = win.position();
+                win.set_position(slint::PhysicalPosition::new(p.x + (dx * sf).round() as i32, p.y + (dy * sf).round() as i32));
+            }
+        });
+    }
+    ui.window().on_close_requested({
+        let c = close.clone();
+        move || { c(); slint::CloseRequestResponse::KeepWindowShown }
+    });
+    let tray_timer = slint::Timer::default();
+    if let Some(tray) = tray {
+        let (w, quit) = (ui.as_weak(), quit.clone());
+        tray_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(150), move || {
+            for ev in tray.poll() {
+                match ev {
+                    tray::TrayEvent::Open => if let Some(ui) = w.upgrade() { let _ = ui.show(); ui.window().set_minimized(false); },
+                    tray::TrayEvent::Quit => quit(),
+                }
+            }
+        });
+    }
 
     // Check for Equalizer APO now and keep checking, so installing / setting it up while Taccvis is open is noticed.
     let apo_timer = slint::Timer::default();
@@ -337,34 +554,12 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Save settings about a second after the last change (and again on close).
-    let save_timer = slint::Timer::default();
-    {
-        let (w, st, engine, dirty) = (ui.as_weak(), st.clone(), engine.clone(), dirty.clone());
-        let last_tab = std::cell::Cell::new(saved.tab);
-        save_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
-            let Some(ui) = w.upgrade() else { return };
-            if ui.get_tab() != last_tab.get() { last_tab.set(ui.get_tab()); dirty.set(true); }
-            if dirty.replace(false) {
-                if !settings::save(&snapshot(&ui, &engine.borrow(), &st.borrow().a)) { dirty.set(true); }
-            }
-        });
-    }
-
-    // write the initial (flat) config only if the engine is ready
+    // write the initial config only if the engine is ready
     { let mut s = st.borrow_mut(); s.write_ok = apo::write(&s.dir, &audio::config_text(&s.a)); }
 
-    ui.window().on_close_requested({
-        let engine = engine.clone();
-        let (w, st) = (ui.as_weak(), st.clone());
-        move || {
-            if let Some(ui) = w.upgrade() { settings::save(&snapshot(&ui, &engine.borrow(), &st.borrow().a)); }
-            engine.borrow_mut().reset_all(); // hand the screen back untouched
-            slint::CloseRequestResponse::HideWindow
-        }
-    });
     let _ = (SharedString::new(), Kind::Pk);
-    let r = ui.run();
-    drop((display_timer, apo_timer, save_timer));
+    ui.show()?;
+    let r = slint::run_event_loop_until_quit();
+    drop((display_timer, apo_timer, save_timer, tray_timer));
     r
 }

@@ -1,5 +1,15 @@
 # Taccvis changelog
 
+## 0.4.0
+- Profiles: save, load and delete named profiles for Display and for Audio (type a name, press Save).
+- Update checker: looks at the GitHub releases on start (and on click) and offers the download.
+- Tooltips on every slider (hover the label or track).
+- Keyboard: click a slider, then use the arrow keys to fine-tune (Shift = x10, Home = reset). On the EQ, Left/Right pick a band and Up/Down move its gain by 0.1 (Shift = 1.0).
+- The selected slider is highlighted.
+- Custom title bar: minimise, fullscreen and close; drag to move, double-click to toggle fullscreen.
+- Close now hides to the system tray (right-click it to Quit); colours and EQ stay applied.
+- Removed auto headroom; the preamp is exactly what you set.
+
 ## 0.3.0
 - Settings are saved and restored: all Display sliders, the display Mode, the open tab, and the whole Audio setup (bands, effects, on/off). Stored in %APPDATA%\Taccvis\settings.txt.
 - Saved colours are applied again when the app starts.

@@ -24,7 +24,6 @@ pub struct Band { pub kind: Kind, pub f: f64, pub g: f64, pub q: f64 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Audio {
     pub enabled: bool,
-    pub auto: bool,
     pub bands: Vec<Band>,
     pub preamp: f64,
     pub bass: f64,
@@ -43,7 +42,7 @@ pub fn default_bands(gains: &[f64; 10]) -> Vec<Band> {
 
 impl Default for Audio {
     fn default() -> Self {
-        Audio { enabled: true, auto: true, bands: default_bands(&[0.0; 10]), preamp: 0.0, bass: 0.0,
+        Audio { enabled: true, bands: default_bands(&[0.0; 10]), preamp: 0.0, bass: 0.0,
                 clarity: 0.0, width: 100.0, hp: 0.0, lp: 20000.0 }
     }
 }
@@ -135,12 +134,11 @@ pub fn effective_filters(a: &Audio) -> Vec<Filter> {
     v
 }
 
-/// (preamp to write, peak boost in dB)
+/// (preamp to write, peak boost in dB). The preamp is exactly what the user set: no automatic headroom.
 pub fn total_preamp(a: &Audio) -> (f64, f64) {
     let fl = effective_filters(a);
     let peak = if fl.is_empty() { 0.0 } else { response_db(&fl).into_iter().fold(f64::MIN, f64::max) };
-    let head = if a.auto { -peak.max(0.0) } else { 0.0 };
-    (a.preamp + head, peak)
+    (a.preamp, peak)
 }
 
 fn g(v: f64) -> String { // like Python's :g
