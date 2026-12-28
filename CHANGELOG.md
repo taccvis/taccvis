@@ -1,5 +1,8 @@
 # Taccvis changelog
 
+## 0.4.1
+- Rounded window corners (square again in fullscreen) and a seamless title bar that matches the window body.
+
 ## 0.4.0
 - Profiles: save, load and delete named profiles for Display and for Audio (type a name, press Save).
 - Update checker: looks at the GitHub releases on start (and on click) and offers the download.

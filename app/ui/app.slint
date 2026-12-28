@@ -233,11 +233,11 @@ component WinBtn inherits Rectangle {
 
 export component App inherits Window {
     title: "Taccvis";
-    background: #151515;
+    background: transparent;   // corners are drawn by the rounded body below
     no-frame: true;
     preferred-width: 900px;
-    preferred-height: 754px;
-    min-width: 900px; min-height: 754px;
+    preferred-height: 756px;
+    min-width: 900px; min-height: 756px;
 
     in-out property <float> sat: 100;
     in-out property <float> vib: 0;
@@ -322,219 +322,224 @@ export component App inherits Window {
     callback a-config();
     in property <bool> a-has-config;
 
-    VerticalLayout {
-        // ---------- custom title bar ----------
-        Rectangle {
-            height: 34px; background: #101010;
-            drag := TouchArea {
-                moved => { root.win-drag((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px); }
-                double-clicked => { root.win-fullscreen(); }
+    Rectangle {
+        background: #151515;
+        border-radius: root.full-screen ? 0px : 14px;
+        clip: true;
+        VerticalLayout {
+            // ---------- custom title bar ----------
+            Rectangle {
+                height: 36px; background: transparent;
+                drag := TouchArea {
+                    moved => { root.win-drag((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px); }
+                    double-clicked => { root.win-fullscreen(); }
+                }
+                Text { x: 14px; text: "Taccvis"; color: #cfcfcf; font-size: 12px; font-weight: 700; vertical-alignment: center; height: parent.height; }
+                HorizontalLayout {
+                    alignment: end;
+                    WinBtn { kind: "min"; clicked => { root.win-minimize(); } }
+                    WinBtn { kind: "full"; clicked => { root.win-fullscreen(); } }
+                    WinBtn { kind: "close"; clicked => { root.win-close(); } }
+                }
             }
-            Text { x: 14px; text: "Taccvis"; color: #cfcfcf; font-size: 12px; font-weight: 700; vertical-alignment: center; height: parent.height; }
+
             HorizontalLayout {
-                alignment: end;
-                WinBtn { kind: "min"; clicked => { root.win-minimize(); } }
-                WinBtn { kind: "full"; clicked => { root.win-fullscreen(); } }
-                WinBtn { kind: "close"; clicked => { root.win-close(); } }
-            }
-        }
-
-        HorizontalLayout {
-            padding: 14px; padding-top: 8px; spacing: 14px;
-            Rectangle {
-                width: 170px; background: #1c1c1c; border-radius: 14px;
-                VerticalLayout {
-                    padding: 14px; spacing: 6px; alignment: start;
-                    Text { text: "Taccvis"; color: white; font-size: 18px; font-weight: 800; height: 40px; }
-                    NavItem { text: "Display"; active: root.tab == 0; clicked => { root.tab = 0; } }
-                    NavItem { text: "Audio";   active: root.tab == 1; clicked => { root.tab = 1; } }
-                    NavItem { text: "Mixer";   active: root.tab == 2; clicked => { root.tab = 2; } }
-                    Rectangle { height: 290px; }
-                    HorizontalLayout {
-                        spacing: 6px; height: 16px;
-                        Rectangle { width: 8px; height: 8px; y: 4px; border-radius: 4px;
-                            background: root.apo-state == 2 ? #4caf50 : (root.apo-state == 1 ? #e0a030 : #d05050); }
-                        Text { text: root.apo-text; color: #9a9a9a; font-size: 11px; }
-                    }
-                    Text { text: "v" + root.version; color: #666666; font-size: 11px; }
-                    if root.update-available: Btn { accent: true; text: root.update-text; clicked => { root.open-update(); } }
-                    if !root.update-available: Rectangle {
-                        height: 20px;
-                        Text { text: root.update-text != "" ? root.update-text : "Check for updates"; color: uta.has-hover ? #ffffff : #8a8a8a; font-size: 11px; vertical-alignment: center; }
-                        uta := TouchArea { clicked => { root.check-update(); } }
-                    }
-                }
-            }
-
-            Rectangle {
-                if root.tab == 0: VerticalLayout {
-                    spacing: 14px;
-                    ProfileBar { names: root.disp-profiles; current: root.disp-profile;
-                        pick(i) => { root.disp-profile-pick(i); }
-                        save(n) => { root.disp-profile-save(n); }
-                        remove => { root.disp-profile-delete(); } }
-                    Panel {
-                        title: "Colour"; height: 150px;
-                        VerticalLayout {
-                            padding-left: 12px; padding-right: 12px; padding-top: 44px; spacing: 4px;
-                            FSlider { label: "Saturation"; min: 0; max: 500; def: 100; value <=> root.sat; changed => { root.changed(); }
-                                tip: "How vivid colours look. 100 = no change, 0 = black and white."; }
-                            FSlider { label: "Vibrance"; min: -100; max: 100; def: 0; value <=> root.vib; changed => { root.changed(); }
-                                tip: "Extra (or less) saturation on top of the Saturation slider. 0 = no change."; }
-                            FSlider { label: "Hue"; min: -180; max: 180; def: 0; value <=> root.hue; changed => { root.changed(); }
-                                tip: "Rotates every colour around the colour wheel. 0 = no change."; }
+                padding: 14px; padding-top: 8px; spacing: 14px;
+                Rectangle {
+                    width: 170px; background: #1c1c1c; border-radius: 14px;
+                    VerticalLayout {
+                        padding: 14px; spacing: 6px; alignment: start;
+                        Text { text: "Taccvis"; color: white; font-size: 18px; font-weight: 800; height: 40px; }
+                        NavItem { text: "Display"; active: root.tab == 0; clicked => { root.tab = 0; } }
+                        NavItem { text: "Audio";   active: root.tab == 1; clicked => { root.tab = 1; } }
+                        NavItem { text: "Mixer";   active: root.tab == 2; clicked => { root.tab = 2; } }
+                        Rectangle { height: 290px; }
+                        HorizontalLayout {
+                            spacing: 6px; height: 16px;
+                            Rectangle { width: 8px; height: 8px; y: 4px; border-radius: 4px;
+                                background: root.apo-state == 2 ? #4caf50 : (root.apo-state == 1 ? #e0a030 : #d05050); }
+                            Text { text: root.apo-text; color: #9a9a9a; font-size: 11px; }
+                        }
+                        Text { text: "v" + root.version; color: #666666; font-size: 11px; }
+                        if root.update-available: Btn { accent: true; text: root.update-text; clicked => { root.open-update(); } }
+                        if !root.update-available: Rectangle {
+                            height: 20px;
+                            Text { text: root.update-text != "" ? root.update-text : "Check for updates"; color: uta.has-hover ? #ffffff : #8a8a8a; font-size: 11px; vertical-alignment: center; }
+                            uta := TouchArea { clicked => { root.check-update(); } }
                         }
                     }
-                    Panel {
-                        title: "Fine tune";
-                        VerticalLayout {
-                            padding-left: 12px; padding-right: 12px; padding-top: 44px; spacing: 4px; alignment: start;
-                            FSlider { label: "Brightness"; min: -100; max: 100; def: 0; value <=> root.bri; changed => { root.changed(); }
-                                tip: "Raises or lowers the whole picture. 0 = no change."; }
-                            FSlider { label: "Contrast"; min: 0; max: 200; def: 100; value <=> root.con; changed => { root.changed(); }
-                                tip: "Separates dark from light. 100 = no change."; }
-                            FSlider { label: "Gamma"; min: 0.5; max: 2; def: 1; step: 0.01; decimals: 2; value <=> root.gam; changed => { root.changed(); }
-                                tip: "Brightens or darkens the midtones without moving black or white. 1.00 = no change."; }
-                            FSlider { label: "Temperature"; min: -100; max: 100; def: 0; value <=> root.temp; changed => { root.changed(); }
-                                tip: "Positive = warmer (more red), negative = cooler (more blue)."; }
-                            FSlider { label: "Highlights"; min: -100; max: 100; def: 0; value <=> root.hil; changed => { root.changed(); }
-                                tip: "Brightens or dims the lightest parts of the picture."; }
-                            FSlider { label: "Shadows"; min: -100; max: 100; def: 0; value <=> root.sha; changed => { root.changed(); }
-                                tip: "Lifts or deepens the darkest parts. Handy for seeing into dark scenes."; }
-                            FSlider { label: "Blacks"; min: -100; max: 100; def: 0; value <=> root.blk; changed => { root.changed(); }
-                                tip: "Moves the black point. Positive lifts blacks (greyer), negative crushes them darker."; }
-                            FSlider { label: "Whites"; min: -100; max: 100; def: 0; value <=> root.wht; changed => { root.changed(); }
-                                tip: "Moves the white point. Positive pushes whites brighter, negative pulls them down."; }
-                            FSlider { label: "Shadow tint"; min: -100; max: 100; def: 0; value <=> root.sti; changed => { root.changed(); }
-                                tip: "Tints dark areas: positive warm (red), negative cool (blue)."; }
-                            FSlider { label: "Highlight tint"; min: -100; max: 100; def: 0; value <=> root.hti; changed => { root.changed(); }
-                                tip: "Tints bright areas: positive warm (red), negative cool (blue)."; }
+                }
+
+                Rectangle {
+                    if root.tab == 0: VerticalLayout {
+                        spacing: 14px;
+                        ProfileBar { names: root.disp-profiles; current: root.disp-profile;
+                            pick(i) => { root.disp-profile-pick(i); }
+                            save(n) => { root.disp-profile-save(n); }
+                            remove => { root.disp-profile-delete(); } }
+                        Panel {
+                            title: "Colour"; height: 150px;
+                            VerticalLayout {
+                                padding-left: 12px; padding-right: 12px; padding-top: 44px; spacing: 4px;
+                                FSlider { label: "Saturation"; min: 0; max: 500; def: 100; value <=> root.sat; changed => { root.changed(); }
+                                    tip: "How vivid colours look. 100 = no change, 0 = black and white."; }
+                                FSlider { label: "Vibrance"; min: -100; max: 100; def: 0; value <=> root.vib; changed => { root.changed(); }
+                                    tip: "Extra (or less) saturation on top of the Saturation slider. 0 = no change."; }
+                                FSlider { label: "Hue"; min: -180; max: 180; def: 0; value <=> root.hue; changed => { root.changed(); }
+                                    tip: "Rotates every colour around the colour wheel. 0 = no change."; }
+                            }
+                        }
+                        Panel {
+                            title: "Fine tune";
+                            VerticalLayout {
+                                padding-left: 12px; padding-right: 12px; padding-top: 44px; spacing: 4px; alignment: start;
+                                FSlider { label: "Brightness"; min: -100; max: 100; def: 0; value <=> root.bri; changed => { root.changed(); }
+                                    tip: "Raises or lowers the whole picture. 0 = no change."; }
+                                FSlider { label: "Contrast"; min: 0; max: 200; def: 100; value <=> root.con; changed => { root.changed(); }
+                                    tip: "Separates dark from light. 100 = no change."; }
+                                FSlider { label: "Gamma"; min: 0.5; max: 2; def: 1; step: 0.01; decimals: 2; value <=> root.gam; changed => { root.changed(); }
+                                    tip: "Brightens or darkens the midtones without moving black or white. 1.00 = no change."; }
+                                FSlider { label: "Temperature"; min: -100; max: 100; def: 0; value <=> root.temp; changed => { root.changed(); }
+                                    tip: "Positive = warmer (more red), negative = cooler (more blue)."; }
+                                FSlider { label: "Highlights"; min: -100; max: 100; def: 0; value <=> root.hil; changed => { root.changed(); }
+                                    tip: "Brightens or dims the lightest parts of the picture."; }
+                                FSlider { label: "Shadows"; min: -100; max: 100; def: 0; value <=> root.sha; changed => { root.changed(); }
+                                    tip: "Lifts or deepens the darkest parts. Handy for seeing into dark scenes."; }
+                                FSlider { label: "Blacks"; min: -100; max: 100; def: 0; value <=> root.blk; changed => { root.changed(); }
+                                    tip: "Moves the black point. Positive lifts blacks (greyer), negative crushes them darker."; }
+                                FSlider { label: "Whites"; min: -100; max: 100; def: 0; value <=> root.wht; changed => { root.changed(); }
+                                    tip: "Moves the white point. Positive pushes whites brighter, negative pulls them down."; }
+                                FSlider { label: "Shadow tint"; min: -100; max: 100; def: 0; value <=> root.sti; changed => { root.changed(); }
+                                    tip: "Tints dark areas: positive warm (red), negative cool (blue)."; }
+                                FSlider { label: "Highlight tint"; min: -100; max: 100; def: 0; value <=> root.hti; changed => { root.changed(); }
+                                    tip: "Tints bright areas: positive warm (red), negative cool (blue)."; }
+                            }
+                        }
+                        HorizontalLayout {
+                            height: 38px; spacing: 12px;
+                            Text { text: root.gpu + (root.gpu != "" && root.status != "" ? "   |   " + root.status : root.status); color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Btn { width: 150px; text: "Mode: " + root.mode-label; clicked => { root.cycle-mode(); } }
+                            Btn { width: 110px; text: "Reset"; clicked => { root.reset(); } }
                         }
                     }
-                    HorizontalLayout {
-                        height: 38px; spacing: 12px;
-                        Text { text: root.gpu + (root.gpu != "" && root.status != "" ? "   |   " + root.status : root.status); color: #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        Btn { width: 150px; text: "Mode: " + root.mode-label; clicked => { root.cycle-mode(); } }
-                        Btn { width: 110px; text: "Reset"; clicked => { root.reset(); } }
-                    }
-                }
-                if root.tab == 1: VerticalLayout {
-                    spacing: 14px;
-                    Panel {
-                        title: "Equaliser";
-                        VerticalLayout {
-                            padding-left: 18px; padding-right: 18px; padding-top: 42px; padding-bottom: 12px; spacing: 8px;
-                            HorizontalLayout {
-                                height: 28px; spacing: 6px;
-                                Btn { width: 60px; text: root.a-on ? "On" : "Off"; on: root.a-on; clicked => { root.a-on = !root.a-on; root.a-changed(); } }
-                                ProfileBar { names: root.aud-profiles; current: root.aud-profile;
-                                    pick(i) => { root.aud-profile-pick(i); }
-                                    save(n) => { root.aud-profile-save(n); }
-                                    remove => { root.aud-profile-delete(); } }
-                                Rectangle { horizontal-stretch: 1; }
-                                Btn { width: 60px; text: "Import"; clicked => { root.a-import(); } }
-                            }
-                            HorizontalLayout {
-                                height: 28px; spacing: 6px;
-                                Btn { text: "Flat"; clicked => { root.a-preset(0); } }
-                                Btn { text: "Bass"; clicked => { root.a-preset(1); } }
-                                Btn { text: "Vocal"; clicked => { root.a-preset(2); } }
-                                Btn { text: "Treble"; clicked => { root.a-preset(3); } }
-                                Btn { text: "Loudness"; clicked => { root.a-preset(4); } }
-                                Btn { text: "Night"; clicked => { root.a-preset(5); } }
-                            }
-                            Rectangle {
-                                height: 84px; background: #151515; border-radius: 8px; clip: true;
-                                changed width => { root.plot-w = self.width / 1px; root.a-plot(); }
-                                changed height => { root.plot-h = self.height / 1px; root.a-plot(); }
-                                Rectangle { y: parent.height / 2; height: 1px; background: #2e2e2e; }
-                                // one shape for fill + line; its closing edges are drawn outside the box and clipped
-                                Path {
-                                    x: -10px; y: 0px; width: root.plot-w * 1px + 20px; height: root.plot-h * 1px + 10px;
-                                    viewbox-x: -10; viewbox-y: 0;
-                                    viewbox-width: root.plot-w + 20; viewbox-height: root.plot-h + 10;
-                                    commands: root.curve;
-                                    fill: @linear-gradient(180deg, #ffffff55 0%, #ffffff0a 100%);
-                                    stroke: white; stroke-width: 1.8px;
-                                }
-                            }
-                            bfs := FocusScope {
-                                height: 110px;
-                                key-pressed(e) => {
-                                    if (e.text == Key.LeftArrow) { root.a-band-step(-1); return accept; }
-                                    if (e.text == Key.RightArrow) { root.a-band-step(1); return accept; }
-                                    if (e.text == Key.UpArrow) { root.a-band-nudge(e.modifiers.shift ? 1.0 : 0.1); return accept; }
-                                    if (e.text == Key.DownArrow) { root.a-band-nudge(e.modifiers.shift ? -1.0 : -0.1); return accept; }
-                                    reject
+                    if root.tab == 1: VerticalLayout {
+                        spacing: 14px;
+                        Panel {
+                            title: "Equaliser";
+                            VerticalLayout {
+                                padding-left: 18px; padding-right: 18px; padding-top: 42px; padding-bottom: 12px; spacing: 8px;
+                                HorizontalLayout {
+                                    height: 28px; spacing: 6px;
+                                    Btn { width: 60px; text: root.a-on ? "On" : "Off"; on: root.a-on; clicked => { root.a-on = !root.a-on; root.a-changed(); } }
+                                    ProfileBar { names: root.aud-profiles; current: root.aud-profile;
+                                        pick(i) => { root.aud-profile-pick(i); }
+                                        save(n) => { root.aud-profile-save(n); }
+                                        remove => { root.aud-profile-delete(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Btn { width: 60px; text: "Import"; clicked => { root.a-import(); } }
                                 }
                                 HorizontalLayout {
-                                    width: parent.width; height: parent.height; spacing: 0px;
-                                    for b[i] in root.bands: Rectangle {
-                                        background: b.sel ? #232323 : transparent; border-radius: 8px;
-                                        border-width: 1px; border-color: (b.sel && bfs.has-focus) ? #5a5a5a : transparent;
-                                        VerticalLayout {
-                                            padding: 4px; spacing: 2px;
-                                            Text { text: b.freq; color: b.sel ? white : #9a9a9a; font-size: 11px; horizontal-alignment: center; height: 14px; }
-                                            VSlider { value: b.gain; active: b.sel;
-                                                picked => { root.a-band-pick(i); bfs.focus(); }
-                                                moved(v) => { root.a-band-gain(i, v); } }
-                                            Text { text: b.gain == 0 ? "0" : (b.gain > 0 ? "+" : "") + b.gain.to-fixed(1); color: #bdbdbd; font-size: 10px; horizontal-alignment: center; height: 14px; }
+                                    height: 28px; spacing: 6px;
+                                    Btn { text: "Flat"; clicked => { root.a-preset(0); } }
+                                    Btn { text: "Bass"; clicked => { root.a-preset(1); } }
+                                    Btn { text: "Vocal"; clicked => { root.a-preset(2); } }
+                                    Btn { text: "Treble"; clicked => { root.a-preset(3); } }
+                                    Btn { text: "Loudness"; clicked => { root.a-preset(4); } }
+                                    Btn { text: "Night"; clicked => { root.a-preset(5); } }
+                                }
+                                Rectangle {
+                                    height: 84px; background: #151515; border-radius: 8px; clip: true;
+                                    changed width => { root.plot-w = self.width / 1px; root.a-plot(); }
+                                    changed height => { root.plot-h = self.height / 1px; root.a-plot(); }
+                                    Rectangle { y: parent.height / 2; height: 1px; background: #2e2e2e; }
+                                    // one shape for fill + line; its closing edges are drawn outside the box and clipped
+                                    Path {
+                                        x: -10px; y: 0px; width: root.plot-w * 1px + 20px; height: root.plot-h * 1px + 10px;
+                                        viewbox-x: -10; viewbox-y: 0;
+                                        viewbox-width: root.plot-w + 20; viewbox-height: root.plot-h + 10;
+                                        commands: root.curve;
+                                        fill: @linear-gradient(180deg, #ffffff55 0%, #ffffff0a 100%);
+                                        stroke: white; stroke-width: 1.8px;
+                                    }
+                                }
+                                bfs := FocusScope {
+                                    height: 110px;
+                                    key-pressed(e) => {
+                                        if (e.text == Key.LeftArrow) { root.a-band-step(-1); return accept; }
+                                        if (e.text == Key.RightArrow) { root.a-band-step(1); return accept; }
+                                        if (e.text == Key.UpArrow) { root.a-band-nudge(e.modifiers.shift ? 1.0 : 0.1); return accept; }
+                                        if (e.text == Key.DownArrow) { root.a-band-nudge(e.modifiers.shift ? -1.0 : -0.1); return accept; }
+                                        reject
+                                    }
+                                    HorizontalLayout {
+                                        width: parent.width; height: parent.height; spacing: 0px;
+                                        for b[i] in root.bands: Rectangle {
+                                            background: b.sel ? #232323 : transparent; border-radius: 8px;
+                                            border-width: 1px; border-color: (b.sel && bfs.has-focus) ? #5a5a5a : transparent;
+                                            VerticalLayout {
+                                                padding: 4px; spacing: 2px;
+                                                Text { text: b.freq; color: b.sel ? white : #9a9a9a; font-size: 11px; horizontal-alignment: center; height: 14px; }
+                                                VSlider { value: b.gain; active: b.sel;
+                                                    picked => { root.a-band-pick(i); bfs.focus(); }
+                                                    moved(v) => { root.a-band-gain(i, v); } }
+                                                Text { text: b.gain == 0 ? "0" : (b.gain > 0 ? "+" : "") + b.gain.to-fixed(1); color: #bdbdbd; font-size: 10px; horizontal-alignment: center; height: 14px; }
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            HorizontalLayout {
-                                height: 28px; spacing: 6px;
-                                Btn { width: 80px; text: "Type: " + root.a-sel-kind; clicked => { root.a-kind(); } }
-                                FSlider { horizontal-stretch: 1; label: "Frequency"; min: 0; max: 100; def: 50; step: 0.5; shown: root.a-ftext; value <=> root.a-fpos; changed => { root.a-sel-changed(); }
-                                    tip: "Centre frequency of the selected band."; }
-                            }
-                            HorizontalLayout {
-                                height: 28px; spacing: 6px;
-                                Btn { width: 40px; text: "+"; clicked => { root.a-add(); } }
-                                Btn { width: 40px; text: "-"; clicked => { root.a-del(); } }
-                                FSlider { horizontal-stretch: 1; label: "Q"; min: 0.1; max: 10; def: 1.41; step: 0.05; decimals: 2; value <=> root.a-q; changed => { root.a-sel-changed(); }
-                                    tip: "How narrow the selected band is. Higher = narrower and more precise."; }
+                                HorizontalLayout {
+                                    height: 28px; spacing: 6px;
+                                    Btn { width: 80px; text: "Type: " + root.a-sel-kind; clicked => { root.a-kind(); } }
+                                    FSlider { horizontal-stretch: 1; label: "Frequency"; min: 0; max: 100; def: 50; step: 0.5; shown: root.a-ftext; value <=> root.a-fpos; changed => { root.a-sel-changed(); }
+                                        tip: "Centre frequency of the selected band."; }
+                                }
+                                HorizontalLayout {
+                                    height: 28px; spacing: 6px;
+                                    Btn { width: 40px; text: "+"; clicked => { root.a-add(); } }
+                                    Btn { width: 40px; text: "-"; clicked => { root.a-del(); } }
+                                    FSlider { horizontal-stretch: 1; label: "Q"; min: 0.1; max: 10; def: 1.41; step: 0.05; decimals: 2; value <=> root.a-q; changed => { root.a-sel-changed(); }
+                                        tip: "How narrow the selected band is. Higher = narrower and more precise."; }
+                                }
                             }
                         }
-                    }
-                    Panel {
-                        title: "Effects"; height: 206px;
-                        VerticalLayout {
-                            padding-left: 12px; padding-right: 12px; padding-top: 38px; spacing: 2px;
-                            FSlider { height: 26px; label: "Preamp (dB)"; min: -20; max: 20; def: 0; step: 0.1; decimals: 1; value <=> root.a-pre; changed => { root.a-changed(); }
-                                tip: "Volume change applied before the EQ. Go negative to avoid clipping when boosting."; }
-                            FSlider { height: 26px; label: "Bass boost (dB)"; min: 0; max: 15; def: 0; step: 0.1; decimals: 1; value <=> root.a-bass; changed => { root.a-changed(); }
-                                tip: "Extra low-end lift around 90 Hz."; }
-                            FSlider { height: 26px; label: "Clarity (dB)"; min: 0; max: 15; def: 0; step: 0.1; decimals: 1; value <=> root.a-clar; changed => { root.a-changed(); }
-                                tip: "Extra treble lift around 6 kHz for crisper sound."; }
-                            FSlider { height: 26px; label: "Stereo width (%)"; min: 0; max: 200; def: 100; value <=> root.a-width; changed => { root.a-changed(); }
-                                tip: "100 = normal stereo. Lower is narrower (0 = mono), higher is wider."; }
-                            FSlider { height: 26px; label: "High-pass (Hz)"; min: 0; max: 500; def: 0; value <=> root.a-hp; changed => { root.a-changed(); }
-                                tip: "Cuts rumble below this frequency. 0 = off."; }
-                            FSlider { height: 26px; label: "Low-pass (Hz)"; min: 1000; max: 20000; def: 20000; step: 100; value <=> root.a-lp; changed => { root.a-changed(); }
-                                tip: "Cuts treble above this frequency. 20000 = off."; }
+                        Panel {
+                            title: "Effects"; height: 206px;
+                            VerticalLayout {
+                                padding-left: 12px; padding-right: 12px; padding-top: 38px; spacing: 2px;
+                                FSlider { height: 26px; label: "Preamp (dB)"; min: -20; max: 20; def: 0; step: 0.1; decimals: 1; value <=> root.a-pre; changed => { root.a-changed(); }
+                                    tip: "Volume change applied before the EQ. Go negative to avoid clipping when boosting."; }
+                                FSlider { height: 26px; label: "Bass boost (dB)"; min: 0; max: 15; def: 0; step: 0.1; decimals: 1; value <=> root.a-bass; changed => { root.a-changed(); }
+                                    tip: "Extra low-end lift around 90 Hz."; }
+                                FSlider { height: 26px; label: "Clarity (dB)"; min: 0; max: 15; def: 0; step: 0.1; decimals: 1; value <=> root.a-clar; changed => { root.a-changed(); }
+                                    tip: "Extra treble lift around 6 kHz for crisper sound."; }
+                                FSlider { height: 26px; label: "Stereo width (%)"; min: 0; max: 200; def: 100; value <=> root.a-width; changed => { root.a-changed(); }
+                                    tip: "100 = normal stereo. Lower is narrower (0 = mono), higher is wider."; }
+                                FSlider { height: 26px; label: "High-pass (Hz)"; min: 0; max: 500; def: 0; value <=> root.a-hp; changed => { root.a-changed(); }
+                                    tip: "Cuts rumble below this frequency. 0 = off."; }
+                                FSlider { height: 26px; label: "Low-pass (Hz)"; min: 1000; max: 20000; def: 20000; step: 100; value <=> root.a-lp; changed => { root.a-changed(); }
+                                    tip: "Cuts treble above this frequency. 20000 = off."; }
+                            }
+                        }
+                        HorizontalLayout {
+                            height: 30px; spacing: 10px;
+                            Text { text: root.a-status + (root.a-peak != "" ? "   |   " + root.a-peak : ""); color: (root.a-missing || root.a-can-setup) ? #e8b060 : #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                            Btn { width: 80px; text: "Re-check"; clicked => { root.a-recheck(); } }
+                            if root.a-has-config: Btn { width: 120px; text: "Open Configurator"; clicked => { root.a-config(); } }
+                            if root.a-can-setup: Btn { width: 120px; text: "Set up (admin)"; clicked => { root.a-setup(); } }
+                            if root.a-missing: Btn { width: 120px; text: "Get Equalizer APO"; clicked => { root.a-get(); } }
                         }
                     }
-                    HorizontalLayout {
-                        height: 30px; spacing: 10px;
-                        Text { text: root.a-status + (root.a-peak != "" ? "   |   " + root.a-peak : ""); color: (root.a-missing || root.a-can-setup) ? #e8b060 : #8a8a8a; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
-                        Btn { width: 80px; text: "Re-check"; clicked => { root.a-recheck(); } }
-                        if root.a-has-config: Btn { width: 120px; text: "Open Configurator"; clicked => { root.a-config(); } }
-                        if root.a-can-setup: Btn { width: 120px; text: "Set up (admin)"; clicked => { root.a-setup(); } }
-                        if root.a-missing: Btn { width: 120px; text: "Get Equalizer APO"; clicked => { root.a-get(); } }
+                    if root.tab == 2: Panel {
+                        title: "Mixer";
+                        Text { text: "Coming next in the Rust port."; color: #8a8a8a; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                     }
-                }
-                if root.tab == 2: Panel {
-                    title: "Mixer";
-                    Text { text: "Coming next in the Rust port."; color: #8a8a8a; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
         }
     }
 
     // window outline (the window has no frame of its own)
-    Rectangle { border-width: 1px; border-color: #2a2a2a; background: transparent; }
+    Rectangle { border-width: 1px; border-color: #2a2a2a; background: transparent; border-radius: root.full-screen ? 0px : 14px; }
 
     // tooltip, drawn last so it sits on top of everything
     if Tips.text != "": Rectangle {
